@@ -1,0 +1,31 @@
+name: Firmware and touchscreen
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install cryptography==45.0.7 playwright==1.55.0
+          python -m playwright install --with-deps chromium
+      - run: scripts/setup.sh
+      - run: scripts/test.sh
+      - run: scripts/build.sh
+      - run: scripts/verify.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: touchscreen-preview
+          path: |
+            .build/Simulator.html
+            .build/Home.png
+            .build/Scan.png
+          include-hidden-files: true
+          if-no-files-found: error
