@@ -22,6 +22,8 @@ Both factory and project packages are application-only Nordic DFU, HW 52, applic
 
 The design requires no Arduino bootloader conversion, UF2 or SWD for a normal functioning USB DFU path. A failed app could disable USB entry. Confirm with RAK how to invoke DFU independently on VC and whether the same application version may be reinstalled. Without an independent bootloader entry path, service or SWD may be required. No VC SWD pad map or factory full-flash backup has been verified.
 
+The [Plus certification photos](hardware.md#plus-specific-hardware-evidence) show labeled SWD contacts on the RAK4631 carrier of a test sample. The [RAK4631-R datasheet](https://docs.rakwireless.com/product-categories/wisblock/rak4631-r/datasheet/) confirms SWD support. RAK's [module conversion guide](https://docs.rakwireless.com/product-categories/wisblock/rak4631-r/dfu/firmware-conversion/) describes J-Link and RAKDAP1 for changing module firmware. It does not provide a full Plus factory image or a method to recover per-device provisioning. A generic module conversion could leave the display and field tester application unusable. These sources alone do not justify opening the tester or erasing flash.
+
 ## If the version query works but WisToolBox cannot connect
 
 The owner reported `RUI_BOOT_0.7_nRF52840` from the Plus over USB. That matches the reference above and confirms a working serial command path with the current application. RAK [notes limited Plus support in WisToolBox 1.4.5](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/). The cause of the connection failure on this device is unknown. Do not switch to an L/P image or replace the bootloader to work around it.

@@ -18,6 +18,8 @@ No Bluetooth companion protocol, deep sleep, secure credential erase, adaptive f
 
 The [previous clean build](https://github.com/Dustpan95/RAK-FieldTester-MeshCore/actions/runs/49419516254) passed on 6d08171. The subsequent development build with startup and storage checks produced a 419,320-byte application. The DFU archive matched the linked ELF, passed signature checks and transferred to a simulated serial receiver. Its ZIP SHA-256 was `3d67d46819f912dc75e92a7b19b3e13980165278143dd0d19520387ffaaa9d9e`. Build paths, timestamps and signatures can vary between environments. Use the checksum list generated for each build.
 
+[Clean CI for ef9ee4d](https://github.com/Dustpan95/RAK-FieldTester-MeshCore/actions/runs/49420599942) passed native, browser, ChirpStack codec, firmware, ELF, package and simulated serial checks. The clean runner reported 419,392 program bytes, 132,824 bytes of globals and a 420,208-byte application. The development and CI images differ in size by 888 bytes. The development image contains 23 absolute paths. The exact cause of the size difference has not been isolated.
+
 The serial checker passed simulated stream tests and the owner reported a match over USB. WisToolBox connectivity remains unresolved.
 
 The published simulator is the browser-tested cloud copy. To verify it from the repository root run `(cd preview && sha256sum -c SHA256SUMS)`.

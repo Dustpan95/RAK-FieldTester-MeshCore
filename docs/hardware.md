@@ -18,3 +18,15 @@ The following map combines that firmware with the [4.1.0 RAK4631 variant](https:
 | SX1262 | internal NSS P1.10, CLK P1.11, MOSI P1.12, MISO P1.13, DIO1 P1.15, BUSY P1.14, reset P1.06, DIO2 P1.07, antenna switch P1.05 | board-config.h. Controlled by RUI |
 
 Confirm the VC board revision, actual controller IDs, touch corners, battery against a meter, GNSS and side button behavior on a bench before field use. No charger register writes or guessed power latch sequence. Sleep currently turns off backlight only. Do not treat the side button as a confirmed bootloader reset switch.
+
+## Plus-specific hardware evidence
+
+RAK links a [Plus certification report](https://downloads.rakwireless.com/LoRa/RAK10701-Plus/Certification/RAK10701-Plus_FCC_Report.pdf) from the [Plus datasheet](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/datasheet/). The UL report number is 4792105819-2-EMC-1. The copy examined had SHA-256 `8176808b60b8c1a9bff088ac82f2c7936b1441bdd57f87184abb36de0cec2c04`.
+
+| Report page | What is visible on the test sample |
+| --- | --- |
+| 30 | A RAK4630 radio module on a carrier and a display interface marked RAK14015 Ver A TFT |
+| 31 | Base marked RAK19007V2_VB and a switch adjacent to USB-C |
+| 36 | RAK4631 V2.0 carrier with contacts labeled 3V3, SWDIO, SWCLK, GND and RST |
+
+The board markings describe separate parts in one tested assembly. They do not identify which of those parts the owner's VC designation refers to. The photos cannot establish USB bootloader entry, touchscreen controller revision, voltage levels or access on a closed tester. RAK's published Plus V1.0.1 application contains u-blox I²C diagnostic strings and a TFT/touch test. This supports the GNSS interface choice but does not verify the exact receiver or touch chip on a given unit.
