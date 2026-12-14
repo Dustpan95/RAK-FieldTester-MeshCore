@@ -1,0 +1,30 @@
+# Windows, recovery and release gate
+
+**Stop before installing custom firmware.** Only the manufacturer upgrade procedure is documented for this product. Returning to factory software after a failed third-party app is untested. Keep the working factory application in place.
+
+## Read-only preflight
+
+1. Charge the tester. Use a USB-C data cable. Confirm the COM port in Device Manager each time.
+2. On the stock device, use the serial console at 115200. Record `AT+VER=?` and `AT+BOOTVER=?`. The latter reads the bootloader string in the [RUI3 command handler](https://github.com/RAKWireless/RAK-nRF52-RUI/blob/v4.1.0_263/cores/nRF5/component/service/mode/cli/atcmd_general.c). Do not send AT+BOOT. Keep device IDs and keys private.
+3. Preserve your provisioning information securely. Verify the original [Plus V1.0.1 ZIP](https://downloads.rakwireless.com/LoRa/RAK10701-Plus/Firmware/RAK10701-PlusV1.0.1.ino.zip) using PowerShell in the download folder.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\RAK10701-PlusV1.0.1.ino.zip
+```
+
+Expected SHA-256 is `06521335715d77856d21237e25483cbddeb1e796c79c3501430158498a6c4190`. The official archive internally names its app RAK10701-P.ino.bin. Use only the verified Plus archive. RAK explicitly warns against reverting to P/L.
+
+## What was checked
+
+The RUI3 linker places the application at 0x27000 through 0xAEFFF, with RAM at 0x2000A190 up to 0x20040000. Factory defaults start at 0xAF000, user flash at 0xB0000, system configuration at 0xD0000. The linker references BOOT_VERSION at 0xFD800 and the BSP uses settings at 0xFF000. These are BSP values, not a dump of the installed bootloader. Both factory and project packages are application-only Nordic DFU, HW 52, application version 1, S140 7.2.0 ID 0x0100. The verification script checks the application digest and ECDSA init signature against the BSP public key. The BSP distributes its signing material publicly. This check establishes format and key compatibility, not exclusive vendor provenance or device acceptance.
+
+The design requires no Arduino bootloader conversion, UF2 or SWD for a normal functioning USB DFU path. A failed app could disable USB entry. Confirm with RAK how to invoke DFU independently on VC and whether the same application version may be reinstalled. Without an independent bootloader entry path, service or SWD may be required. No VC SWD pad map or factory full-flash backup has been verified.
+
+## Factory upgrade or recovery while WisToolBox still recognizes the Plus
+
+1. Close serial terminals. Open WisToolBox Desktop on Windows, select START, locate the Plus, then CONNECT.
+2. Confirm Field Tester Plus and the COM port. Open FIRMWARE. Select the vendor-approved Plus version. If unavailable, stop and ask RAK for the correct Plus package and reinstall authorization.
+3. Select UPGRADE DEVICE, confirm the port, then UPGRADE. Maintain power until Successfully Updated. Check Settings and the serial firmware version after reboot. Verify provisioning before transmitting.
+4. If the device cannot connect, try a known data cable and charged battery. Stop if enumeration fails. Ask RAK for VC recovery. Do not erase the chip, use generic WisBlock images or attempt a bootloader replacement.
+
+Source: [RAK Plus upgrade instructions](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/). RAK describes Custom upload for L/P conversion. It does not guarantee arbitrary custom packages on a Plus. [Module USB instructions](https://docs.rakwireless.com/product-categories/wisblock/rak4631-r/dfu/firmware-update-usb/) assume an accessible WisBlock reset button. A Windows custom-image procedure is pending validation on a recoverable unit.

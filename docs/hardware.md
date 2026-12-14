@@ -1,0 +1,20 @@
+# Hardware evidence and outstanding checks
+
+Target reported by the owner: RAK10701 Plus VC, factory V1.0.1, RUI_4.1.0_RAK4631. The stock firmware remains installed. No electrical measurements, radio tests or unit-specific bootloader reads have been performed.
+
+RAK's [Plus firmware guide](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/) explicitly states that L, P and Plus share hardware. It also warns the upgrade is one way. This supports using [RAK's P/L source at 1a67e3a](https://github.com/RAKWireless/RAK10701-Field-Tester/tree/1a67e3a5cc1696dff895e0b0821feea41f5bf8ea/RAK10701-P-L.v1.1.2/RAK10701-P-L.v1.1.2) as wiring evidence. It is not a revision VC schematic. The [Plus datasheet](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/datasheet/) confirms the touchscreen, GPS, 3.7 V 3200 mAh Li-ion battery and USB-C charging.
+
+The following map combines that firmware with the [4.1.0 RAK4631 variant](https://github.com/RAKWireless/RAK-nRF52-RUI/tree/v4.1.0_263/variants/WisCore_RAK4631_Board) in variant.h and board-config.h.
+
+| Function | RUI pin / connection | Evidence |
+| --- | --- | --- |
+| Peripheral power | WB_IO2 P1.02 high | vendor sketch setup |
+| ST7789 TFT | 240 × 320, rotation 3 for landscape, CS P0.26, CLK P0.03, MOSI P0.30, DC WB_IO4 P0.04 | Inc/tft.h, Src/tft.cpp |
+| Backlight | WB_IO3 P0.21 PWM | Src/pwm.cpp |
+| Shared reset and side button | WB_IO5 P0.09, return to pull-up after display initialization | Inc/tft.h, Inc/tp.h, Inc/button.h |
+| FT6336U | I²C 0x38, INT WB_IO6 P0.10. Screen x = 319 − raw y, screen y = raw x | Src/tp.cpp and FT6336U library |
+| Touch and u-blox GNSS | SDA P0.13, SCL P0.14, GNSS default 0x42 UBX NAV-PVT | Src/gps.cpp, SparkFun defaults |
+| Battery | WB_A0 P0.05, 10-bit ADC. 562, 584, 604, 635 counts mark 25, 50, 75, 100 percent | Src/bat.cpp level thresholds. Approximate, no fuel gauge calibration |
+| SX1262 | internal NSS P1.10, CLK P1.11, MOSI P1.12, MISO P1.13, DIO1 P1.15, BUSY P1.14, reset P1.06, DIO2 P1.07, antenna switch P1.05 | board-config.h. Controlled by RUI |
+
+Confirm the VC board revision, actual controller IDs, touch corners, battery against a meter, GNSS and side button behavior on a bench before field use. No charger register writes or guessed power latch sequence. Sleep currently turns off backlight only. Do not treat the side button as a confirmed bootloader reset switch.

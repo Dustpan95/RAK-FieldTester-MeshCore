@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field 01 · Touchscreen simulator</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#233342,#0a1018 75%);color:#e7eef7;font:15px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:min(94vw,780px);padding:26px 0}header,footer,nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding:0 8px 20px}h1{font-size:clamp(20px,4vw,29px);letter-spacing:-.04em;margin:5px 0}small{font:600 12px monospace;color:#98adbf;letter-spacing:.12em}
+strong{font:600 12px monospace;color:#52edba;letter-spacing:.1em;display:flex;gap:9px;align-items:center}
+strong:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 12px #52edba}
+section{padding:clamp(12px,4vw,32px);background:linear-gradient(125deg,#31404e,#18222f 65%);border-radius:32px;box-shadow:inset 0 2px 2px #536478,0 16px 40px #0005;border:2px solid #060c14}
+canvas{display:block;width:100%;height:auto;aspect-ratio:4/3;border-radius:9px;box-shadow:0 0 0 6px #05090e;touch-action:none;cursor:pointer}
+footer{padding:22px 6px 4px}button{border:1px solid #38485a;color:#ccdeec;background:#16212f;font:600 14px system-ui;border-radius:9px;padding:11px 15px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#52edba}button[aria-pressed=true]{color:#52edba}
+p{color:#96acbd;font-size:14px;margin:14px 6px;line-height:1.55}
+</style>
+<main>
+<header><div><small>RAK10701 PLUS &nbsp; / &nbsp; VC</small><h1>Field Tester</h1></div><strong>SIMULATED DATA</strong></header>
+<section><canvas width="960" height="720" aria-label="Interactive field tester touchscreen"></canvas></section>
+<footer><nav><button id="gps" aria-pressed="true">GPS on</button><button id="speed">Speed 1×</button><button id="pause">Pause</button></nav><button id="reset">Restart</button></footer>
+<p>Tap the display to explore each mode. Speed up a sweep or start a field test to collect sample data. All packets, locations and network responses are simulated. No radio is connected.</p>
+</main>
+<script>
+const screenEl=document.querySelector('canvas'),ctx=screenEl.getContext('2d')
+ctx.scale(3,3)
+const color=n=>'#'+n.toString(16).padStart(6,'0')
+let app,fix=1,speed=1,paused=false
+function read(p){const a=new Uint8Array(app.memory.buffer);return new TextDecoder().decode(a.subarray(p,a.indexOf(0,p)))}
+const env={
+ rect(x,y,w,h,rgb,r){ctx.fillStyle=color(rgb);ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()},
+ label(x,y,n,rgb,p){ctx.fillStyle=color(rgb);ctx.font=(n===1?'600 9px monospace':'600 '+(n*9.4)+'px system-ui');ctx.textBaseline='middle';const t=read(p);ctx.fillText(t,x,y+4*n,t.length*6*n)},
+ persist(ptr,n){try{localStorage.field3=JSON.stringify([...new Uint8Array(app.memory.buffer,ptr,n)])}catch{}},
+ download(ptr){const a=document.createElement('a');a.download='simulated-survey.csv';a.href=URL.createObjectURL(new Blob([read(ptr)],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+}
+const wasi_snapshot_preview1={fd_close:()=>8,fd_seek:()=>8,fd_write:()=>8}
+app=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob('WASM_BYTES'),v=>v.charCodeAt(0))),{env,wasi_snapshot_preview1}).exports
+app._initialize()
+try{const c=JSON.parse(localStorage.field3);if(c.length===20)new Uint8Array(app.memory.buffer,app.config(),20).set(c)}catch{}
+app.init()
+screenEl.onpointerdown=e=>{const r=screenEl.getBoundingClientRect();app.touch((e.clientX-r.left)*320/r.width,(e.clientY-r.top)*240/r.height)}
+document.querySelector('#gps').onclick=e=>{fix^=1;e.target.textContent=fix?'GPS on':'GPS off';e.target.setAttribute('aria-pressed',!!fix)}
+document.querySelector('#speed').onclick=e=>{speed=speed===1?10:speed===10?60:1;e.target.textContent='Speed '+speed+'×'}
+document.querySelector('#pause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause'}
+document.querySelector('#reset').onclick=()=>location.reload()
+setInterval(()=>{const b=app.frame(paused?0:speed*100,fix);screenEl.style.filter='brightness('+(b?.45+b*.065:0)+')'},100)
+</script>
+</html>

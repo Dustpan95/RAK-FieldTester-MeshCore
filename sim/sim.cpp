@@ -1,0 +1,147 @@
+#include <initializer_list>
+#include "ui.h"
+extern "C" {
+void rect(int, int, int, int, int, int);
+void label(int, int, int, int, const char *);
+void download(const char *);
+void persist(const void *, int);
+}
+namespace field {
+State app;
+uint32_t now = 0, lastRx = 0;
+void box(int x, int y, int w, int h, int rgb, int radius) {
+    rect(x, y, w, h, rgb, radius);
+}
+void text(int x, int y, int size, int rgb, const char *s) {
+    label(x, y, size, rgb, s);
+}
+bool change(Mode m) {
+    app.radio.enter(m, now);
+    app.radio.schedule(now);
+    lastRx = now;
+    return true;
+}
+void save() {
+    persist(&app.radio.cfg, sizeof(Config));
+}
+int contacts() {
+    return 2;
+}
+const char *target() {
+    return app.recipient == 0   ? "# Public"
+           : app.recipient == 1 ? "#field"
+           : app.recipient == 2 ? "Hilltop"
+                                : "Base";
+}
+bool transmit(bool) {
+    return true;
+}
+void survey() {
+    if (!app.joined) {
+        app.joined = true;
+        notice("Simulated join / tap Start");
+    } else {
+        app.running = !app.running;
+        app.nextTx = now;
+    }
+}
+void exportLog() {
+    static char csv[12000];
+    strcpy(csv, "sim_ms,seq,fix,latitude_e7,longitude_e7,downlink,rssi_dbm,snr_db,ack\n");
+    for (int i = app.log.count - 1; i >= 0; i--) {
+        auto &p = app.log.at(i);
+        snprintf(csv + strlen(csv), sizeof csv - strlen(csv), "%lu,%lu,%d,%ld,%ld,%d,%d,%d,%d\n",
+                 (unsigned long)p.ms, (unsigned long)p.seq, p.pos.ok, (long)p.pos.lat, (long)p.pos.lon,
+                 p.received, p.rssi, p.snr, p.ack);
+    }
+    download(csv);
+    notice("Simulation CSV saved");
+}
+uint32_t seed = 17;
+int noise() {
+    seed = 1664525 * seed + 1013904223;
+    return (seed >> 24) % 10;
+}
+void simulate() {
+    auto &s = app;
+    auto &r = s.radio;
+    auto t = r.tune();
+    if (r.mode == Monitor && now - lastRx >= 900) {
+        lastRx = now;
+        uint8_t p[23] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+        if (s.packets % 2) {
+            p[0] = 0x40;
+            p[5] = 0;
+        }
+        s.monitor(p, sizeof p, now, -95 + noise(), 5);
+    }
+    if (r.mode == Survey && s.running && int32_t(now - s.nextTx) >= 0) {
+        s.nextTx = now + r.cfg.interval * 1000;
+        ++s.sent;
+        bool rx = s.sent % 3 != 0;
+        if (rx) {
+            ++s.acks;
+            ++s.down;
+            s.rssi = -93 + noise();
+            s.snr = 7;
+        }
+        s.log.push({now, s.sent, s.gps, rx ? s.rssi : 0, rx ? s.snr : 0, rx});
+    }
+    if (r.mode < Monitor || r.mode > Meter || !r.ready(now))
+        return;
+    if (r.mode != Monitor) {
+        int k = t.khz, db = -122 + noise();
+        for (int center : {903900, 910525, 915500, 923300}) {
+            int d = k - center;
+            if (d < 0)
+                d = -d;
+            if (d < 500)
+                db += ((500 - d) * (35 + noise())) / 500;
+        }
+        s.levels.sample(db, r.bin);
+    }
+    if (!r.locked) {
+        r.bin = (r.bin + 1) % r.slots();
+        if (r.mode == Scan && !r.bin)
+            s.levels.sweep(r.bins());
+    }
+    r.schedule(now);
+}
+} // namespace field
+using namespace field;
+extern "C" {
+void *config() {
+    return &app.radio.cfg;
+}
+void init() {
+    if (!app.radio.cfg.valid())
+        app.radio.cfg = Config();
+    app.battery = 82;
+    app.gps = {410000000, -930000000, true};
+    app.message("Hilltop", "Signal check from the ridge.");
+    app.rssi = -82;
+    app.snr = 8;
+    render();
+}
+void touch(int x, int y) {
+    tap(x, y);
+    render();
+}
+int frame(int dt, int fix) {
+    app.gps.ok = fix;
+    if (!fix)
+        app.gps.lat = app.gps.lon = 0;
+    else {
+        app.gps.lat = 410000000 + now / 100;
+        app.gps.lon = -930000000;
+    }
+    while (dt > 0) {
+        int step = dt > 20 ? 20 : dt;
+        now += step;
+        dt -= step;
+        simulate();
+    }
+    render();
+    return app.asleep ? 0 : app.radio.cfg.light;
+}
+}

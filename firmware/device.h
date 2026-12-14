@@ -1,0 +1,401 @@
+#pragma once
+namespace field {
+State app;
+Clock rtc;
+Entropy rng;
+Link port(app);
+StaticPoolPacketManager pool(8);
+SimpleMeshTables tables;
+Messenger chat(app, port, rtc, rng, pool, tables);
+SFE_UBLOX_GNSS gps;
+Adafruit_ST7789 lcd(WB_SPI_CS, WB_IO4, WB_IO5);
+bool hasGps = false, waiting = false, joining = false, pressed = false;
+uint32_t lastTouch = 0, lastFix = 0, redraw = 0, started = 0;
+RadioEvents_t events{};
+Point inflight{};
+
+// A four-bit indexed screen fits in static RAM, with no whole-frame SPI flicker.
+class Canvas : public Adafruit_GFX {
+    uint16_t palette[16]{};
+    int used = 0;
+    uint8_t pixels[240][160]{};
+    uint32_t previous[240]{};
+
+  public:
+    Canvas() : Adafruit_GFX(320, 240) {}
+    uint8_t color(int rgb) {
+        uint16_t c = lcd.color565(rgb >> 16, rgb >> 8, rgb);
+        for (int i = 0; i < used; i++)
+            if (palette[i] == c)
+                return i;
+        if (used == 16)
+            return 0;
+        palette[used] = c;
+        return used++;
+    }
+    void drawPixel(int16_t x, int16_t y, uint16_t v) override {
+        if (x < 0 || y < 0 || x >= 320 || y >= 240)
+            return;
+        auto &p = pixels[y][x / 2];
+        p = x & 1 ? (p & 15) | (v << 4) : (p & 240) | v;
+    }
+    void flush() {
+        uint16_t line[320];
+        for (int y = 0; y < 240; y++) {
+            auto *p = pixels[y];
+            uint32_t h = crc(p, 160);
+            if (h == previous[y])
+                continue;
+            previous[y] = h;
+            for (int i = 0; i < 160; i++) {
+                line[2 * i] = palette[p[i] & 15];
+                line[2 * i + 1] = palette[p[i] >> 4];
+            }
+            lcd.drawRGBBitmap(0, y, line, 320, 1);
+        }
+    }
+} canvas;
+void box(int x, int y, int w, int h, int rgb, int radius) {
+    if (radius)
+        canvas.fillRoundRect(x, y, w, h, radius, canvas.color(rgb));
+    else
+        canvas.fillRect(x, y, w, h, canvas.color(rgb));
+}
+void text(int x, int y, int size, int rgb, const char *t) {
+    canvas.setCursor(x, y);
+    canvas.setTextColor(canvas.color(rgb));
+    canvas.setTextSize(size);
+    while (*t) {
+        unsigned char ch = *t++;
+        canvas.write(ch >= 32 && ch <= 126 ? ch : '?');
+    }
+}
+struct Record {
+    Config cfg;
+    uint32_t resume, check;
+};
+bool store(Mode m) {
+    Record rec{app.radio.cfg, m, 0};
+    rec.check = crc(&rec, offsetof(Record, check));
+    return api.system.flash.set(0x10000, (uint8_t *)&rec, sizeof rec);
+}
+void brightness() {
+    analogWrite(WB_IO3, app.asleep ? 0 : 100 + app.radio.cfg.light * 15);
+}
+void save() {
+    if (!store(Home))
+        notice("Preferences write failed");
+    brightness();
+}
+void exportLog() {
+    Serial.println("uptime_ms,seq,fix,latitude_e7,longitude_e7,downlink,rssi_dbm,snr_db,ack");
+    for (int i = app.log.count - 1; i >= 0; i--) {
+        const auto &p = app.log.at(i);
+        Serial.printf("%lu,%lu,%d,%ld,%ld,%d,%d,%d,%d\r\n", (unsigned long)p.ms, (unsigned long)p.seq,
+                      p.pos.ok, (long)p.pos.lat, (long)p.pos.lon, p.received, p.rssi, p.snr, p.ack);
+    }
+    notice("CSV sent to USB serial");
+}
+int contacts() {
+    return chat.getNumContacts();
+}
+const char *target() {
+    static ContactInfo c;
+    if (app.recipient == 1)
+        return "#field";
+    if (app.recipient > 1 && chat.getContactByIdx(MAX_ANON_CONTACTS + app.recipient - 2, c))
+        return c.name;
+    return "# Public";
+}
+bool transmit(bool adv) {
+    return chat.send(adv);
+}
+void received(uint8_t *p, uint16_t n, int16_t db, int8_t snr) {
+    if (!n || n > 255)
+        return;
+    if (app.radio.mode == Monitor)
+        app.monitor(p, n, millis(), db, snr);
+    else if (app.radio.mode == Meter) {
+        app.snr = snr;
+        app.packetSnr = true;
+    } else if (app.radio.mode == Chat && !port.len) {
+        memcpy(port.data, p, n);
+        port.len = n;
+        app.rssi = db;
+        app.snr = snr;
+    }
+}
+void tuneRadio(bool init) {
+    auto &r = app.radio;
+    Tune t = r.tune();
+    if (init) {
+        events.RxDone = received;
+        events.TxDone = []() { port.sending = false; };
+        events.TxTimeout = []() {
+            port.sending = false;
+            app.radio.fault = true;
+        };
+        events.RxError = []() {
+            if (app.radio.mode >= Chat && app.radio.mode <= Meter)
+                Radio.Rx(0);
+        };
+        Radio.Init(&events);
+    }
+    Radio.Standby();
+    Radio.SetChannel(t.khz * 1000);
+    bool meshMode = r.mode == Chat;
+    if (meshMode)
+        Radio.SetTxConfig(MODEM_LORA, 10, 0, t.bw, t.sf, 1, 16, false, true, 0, 0, false, 4000);
+    Radio.SetRxConfig(MODEM_LORA, t.bw, t.sf, 1, 0, meshMode ? 16 : 8, 0, false, 0, true, 0, 0, false,
+                      true);
+    Radio.SetMaxPayloadLength(MODEM_LORA, 255);
+    Radio.SetPublicNetwork(r.mode == Monitor);
+    uint16_t sync = r.mode == Monitor ? 0x3444 : 0x1424;
+    r.fault = Radio.Read(0x740) != (sync >> 8) || Radio.Read(0x741) != (sync & 255);
+    if (!r.fault)
+        Radio.Rx(0);
+    r.schedule(millis());
+}
+bool change(Mode m) {
+    auto &r = app.radio;
+    if (waiting || joining || port.sending || pool.getOutboundTotal() || chat.pending) {
+        notice("Radio busy / wait");
+        return false;
+    }
+    bool raw = m >= Chat && m <= Meter;
+    if (m == Survey)
+        app.joined = false;
+    if (raw || m == Survey) {
+        int wan = m == Survey;
+        if (api.lorawan.nwm.get() != wan) {
+            if (!store(m) || !api.lorawan.nwm.set(wan)) {
+                notice("Mode switch failed");
+                return false;
+            }
+            delay(150);
+            api.system.reboot();
+            return false;
+        }
+    }
+    if (r.mode >= Chat && r.mode <= Meter)
+        Radio.Sleep();
+    port.len = 0;
+    app.packetSnr = false;
+    r.enter(m, millis());
+    if (raw) {
+        if (m == Chat && !chat.init()) {
+            r.enter(Home, millis());
+            notice("Identity error");
+            return false;
+        }
+        tuneRadio(true);
+    }
+    return true;
+}
+void survey() {
+    if (app.running) {
+        app.running = false;
+        return;
+    }
+    if (joining || waiting)
+        return;
+    if (app.joined) {
+        app.running = true;
+        app.nextTx = millis();
+        return;
+    }
+    auto &wan = api.lorawan;
+    uint16_t mask = 1 << (app.radio.cfg.bank - 1);
+    if (!wan.band.set(RAK_REGION_US915) || !wan.njm.set(RAK_LORA_OTAA) ||
+        !wan.deviceClass.set(RAK_LORA_CLASS_A) || !wan.mask.set(&mask)) {
+        notice("US915 setup failed");
+        return;
+    }
+    joining = wan.join(1, 0, 30, 1);
+    started = millis();
+    notice(joining ? "Joining..." : "Check OTAA provisioning");
+}
+void joined(int32_t status) {
+    joining = false;
+    app.joined = status == 0;
+    notice(app.joined ? "Joined / tap Start" : "Join failed");
+}
+void uplink(int32_t status) {
+    if (!waiting)
+        return;
+    waiting = false;
+    if (status == 0) {
+        ++app.sent;
+        inflight.ack = api.lorawan.cfs.get();
+        if (inflight.ack)
+            ++app.acks;
+        app.log.push(inflight);
+    } else
+        ++app.failed;
+}
+void downlink(SERVICE_LORA_RECEIVE_T *d) {
+    if (app.radio.mode != Survey)
+        return;
+    ++app.down;
+    app.rssi = d->Rssi;
+    app.snr = d->Snr;
+    if (waiting) {
+        inflight.received = true;
+        inflight.rssi = d->Rssi;
+        inflight.snr = d->Snr;
+    } else if (app.log.count && millis() - inflight.ms < 10000) {
+        auto &last = app.log.items[(app.log.head + 127) % 128];
+        if (last.seq == inflight.seq) {
+            last.received = true;
+            last.rssi = d->Rssi;
+            last.snr = d->Snr;
+        }
+    }
+}
+void tickRadio(uint32_t now) {
+    auto &r = app.radio;
+    if (r.mode == Survey) {
+        if ((joining || waiting) && now - started > 90000) {
+            app.running = false;
+            notice("MAC timeout / restarting");
+            api.system.reboot();
+            return;
+        }
+        if (app.running && !waiting && int32_t(now - app.nextTx) >= 0) {
+            static uint8_t bytes[11];
+            inflight = {now, app.sent + app.failed + 1, app.gps, 0, 0, false};
+            payload(bytes, inflight.seq, inflight.pos);
+            started = now;
+            waiting = true;
+            if (!api.lorawan.send(11, bytes, 10, true, 1)) {
+                waiting = false;
+                ++app.failed;
+            }
+            app.nextTx = now + r.cfg.interval * 1000u;
+        }
+        return;
+    }
+    if (r.mode < Chat || r.mode > Meter)
+        return;
+    if (r.fault) {
+        if (r.ready(now))
+            tuneRadio(true);
+        return;
+    }
+    if (r.mode == Chat) {
+        chat.loop();
+        return;
+    }
+    if (!r.ready(now))
+        return;
+    if (r.mode == Scan || r.mode == Meter)
+        app.levels.sample(Radio.Rssi(MODEM_LORA), r.bin);
+    if (r.mode == Meter || r.locked) {
+        r.schedule(now);
+        return;
+    }
+    r.bin = (r.bin + 1) % r.slots();
+    if (!r.bin && r.mode == Scan)
+        app.levels.sweep(r.bins());
+    tuneRadio(false);
+}
+void startDevice() {
+    Serial.begin(115200);
+    pinMode(WB_IO2, OUTPUT);
+    digitalWrite(WB_IO2, HIGH);
+    pinMode(WB_IO3, OUTPUT);
+    digitalWrite(WB_IO3, LOW);
+    Wire.begin();
+    analogReadResolution(10);
+    udrv_trng_init();
+    lcd.init(240, 320);
+    lcd.setRotation(3);
+    pinMode(WB_IO5, INPUT_PULLUP);
+    pinMode(WB_IO6, INPUT_PULLUP);
+    canvas.setTextWrap(false);
+    hasGps = gps.begin();
+    if (hasGps) {
+        gps.setI2COutput(COM_TYPE_UBX);
+        gps.setAutoPVT(true, false);
+    }
+    api.system.wdt.enable(16000);
+    api.lorawan.registerJoinCallback(joined);
+    api.lorawan.registerRecvCallback(downlink);
+    api.lorawan.registerSendCallback(uplink);
+    Record rec{};
+    if (api.system.flash.get(0x10000, (uint8_t *)&rec, sizeof rec) &&
+        rec.check == crc(&rec, offsetof(Record, check)) && rec.cfg.valid()) {
+        app.radio.cfg = rec.cfg;
+        if (rec.resume >= Chat && rec.resume <= Survey &&
+            (rec.resume == Survey) == (api.lorawan.nwm.get() == 1) && store(Home))
+            change(Mode(rec.resume));
+    }
+    brightness();
+    lastTouch = millis();
+}
+void pollDevice() {
+    api.system.wdt.reset();
+    uint32_t now = millis();
+    tickRadio(now);
+    static uint32_t poll = 0;
+    static bool button = false;
+    if (now - poll >= 30) {
+        bool held = digitalRead(WB_IO5) == LOW;
+        if (button && !held) {
+            app.asleep = !app.asleep;
+            brightness();
+            lastTouch = now;
+            redraw = now;
+        }
+        button = held;
+        poll = now;
+        Wire.beginTransmission(0x38);
+        Wire.write((uint8_t)2);
+        if (!Wire.endTransmission() && Wire.requestFrom((uint8_t)0x38, (uint8_t)5) == 5) {
+            bool down = (Wire.read() & 15) == 1;
+            int y = (Wire.read() & 15) << 8;
+            y |= Wire.read();
+            int x = (Wire.read() & 15) << 8;
+            x |= Wire.read();
+            if (down && !pressed && x < 320 && y < 240) {
+                lastTouch = now;
+                tap(319 - x, y);
+                brightness();
+                redraw = now;
+            }
+            pressed = down;
+        }
+    }
+    static uint32_t sensors = 0;
+    if (now - sensors >= 500) {
+        sensors = now;
+        int bat = analogRead(WB_A0);
+        app.battery = bat >= 635 ? 100 : bat >= 604 ? 75 : bat >= 584 ? 50 : bat >= 562 ? 25 : 0;
+        if (hasGps && gps.getPVT(10)) {
+            app.gps.ok = gps.getGnssFixOk(0);
+            if (gps.getDateValid(0) && gps.getTimeValid(0)) {
+                uint32_t epoch = gps.getUnixEpoch((uint16_t)0);
+                if (epoch > 1700000000u)
+                    rtc.setCurrentTime(epoch);
+            }
+            if (app.gps.ok) {
+                app.gps.lat = gps.getLatitude(0);
+                app.gps.lon = gps.getLongitude(0);
+                lastFix = now;
+            }
+        }
+        if (now - lastFix > 5000 || !app.gps.ok)
+            app.gps = Fix{};
+        if (app.radio.cfg.sleep && now - lastTouch >= 60000u * app.radio.cfg.sleep) {
+            app.asleep = true;
+            brightness();
+        }
+    }
+    if (!app.asleep && int32_t(now - redraw) >= 0) {
+        render();
+        canvas.flush();
+        redraw = now + 250;
+    }
+    delay(2);
+}
+} // namespace field
