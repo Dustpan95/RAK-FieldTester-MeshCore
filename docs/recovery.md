@@ -22,6 +22,29 @@ Both factory and project packages are application-only Nordic DFU, HW 52, applic
 
 The design requires no Arduino bootloader conversion, UF2 or SWD for a normal functioning USB DFU path. A failed app could disable USB entry. Confirm with RAK how to invoke DFU independently on VC and whether the same application version may be reinstalled. Without an independent bootloader entry path, service or SWD may be required. No VC SWD pad map or factory full-flash backup has been verified.
 
+## If the version query works but WisToolBox cannot connect
+
+The owner reported `RUI_BOOT_0.7_nRF52840` from the Plus over USB. That matches the reference above and confirms a working serial command path with the current application. RAK [notes limited Plus support in WisToolBox 1.4.5](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/). The cause of the connection failure on this device is unknown. Do not switch to an L/P image or replace the bootloader to work around it.
+
+The RUI3 4.1.0 uploader uses Nordic's legacy pc-nrfutil serial DFU protocol. The [RAK package index](https://github.com/RAKWireless/RAKwireless-Arduino-BSP-Index/blob/main/package_rakwireless_com_rui_index.json) lists the [Windows tool archive](https://downloads.rakwireless.com/RUI/RUI3/Tools/pc-nrfutil-win32.tar.gz) under pc-nrfutil v6.1.7. The downloaded archive matched the index MD5 and had SHA-256 `94c274ff5049b085818dd49553763e6a85fe04a053861d9bbb6afa70d8ef253b`. The Linux executable in this tool package reports version 6.1.3. The Windows executable has not been run here.
+
+For an **offline inspection only**, extract that archive with Windows tar and examine the official Plus ZIP in the same directory. These commands use no COM port.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\pc-nrfutil-win32.tar.gz
+# Stop if the archive hash differs from the value above.
+tar.exe -xzf .\pc-nrfutil-win32.tar.gz
+.\win32\nrfutil.exe pkg display .\RAK10701-PlusV1.0.1.ino.zip
+```
+
+Expect one application of 531,200 bytes, HW 52, SD 0x100, and zero bootloader and SoftDevice bytes. The ZIP cannot replace a damaged bootloader.
+
+In the cloud, `tests/dfu_serial.py` runs the BSP's Linux pc-nrfutil against newly allocated pseudo-terminals. It checks object sizes, offsets, CRC exchange and the exact received init packet and application for each archive. Each simulated receiver starts ready for DFU. This skips actual bootloader entry, signature acceptance, version policy, flash writes and reboot. A successful serial query or simulated transfer cannot establish those behaviors.
+
+Before a hardware trial, obtain the following details from [RAK support](https://forum.rakwireless.com/) or validate them on a recoverable VC test unit. No device identifiers or keys are needed.
+
+> For a RAK10701 Plus revision VC running Plus V1.0.1 with RUI_BOOT_0.7_nRF52840, what is the supported way to enter USB DFU if the application fails before USB starts? Can the official Plus V1.0.1 application ZIP be reinstalled over a RUI3 application with the same DFU version (1) using pc-nrfutil? If no independent entry is available, is SWD or factory service required, and what is the approved VC recovery procedure?
+
 ## Factory upgrade or recovery while WisToolBox still recognizes the Plus
 
 1. Close serial terminals. Open WisToolBox Desktop on Windows, select START, locate the Plus, then CONNECT.

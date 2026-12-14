@@ -1,6 +1,6 @@
 # Hardware evidence and outstanding checks
 
-Target reported by the owner: RAK10701 Plus VC, factory V1.0.1, RUI_4.1.0_RAK4631. The stock firmware remains installed. No electrical measurements, radio tests or unit-specific bootloader reads have been performed.
+Target reported by the owner: RAK10701 Plus VC, factory V1.0.1, RUI_4.1.0_RAK4631. With Plus firmware installed, the owner reported `RUI_BOOT_0.7_nRF52840` from the read-only USB query. It matches the RUI3 4.1.0 reference string. The query establishes the version reported by this unit. It does not read the bootloader binary or verify flash contents. No electrical measurements or radio tests have been performed.
 
 RAK's [Plus firmware guide](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/) explicitly states that L, P and Plus share hardware. It also warns the upgrade is one way. This supports using [RAK's P/L source at 1a67e3a](https://github.com/RAKWireless/RAK10701-Field-Tester/tree/1a67e3a5cc1696dff895e0b0821feea41f5bf8ea/RAK10701-P-L.v1.1.2/RAK10701-P-L.v1.1.2) as wiring evidence. It is not a revision VC schematic. The [Plus datasheet](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/datasheet/) confirms the touchscreen, GPS, 3.7 V 3200 mAh Li-ion battery and USB-C charging.
 
