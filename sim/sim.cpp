@@ -8,6 +8,18 @@ void persist(const void *, int);
 }
 namespace field {
 State app;
+const char *bootVersion() {
+    return "Simulated";
+}
+const char *hardwareStatus() {
+    return "Browser simulation / no hardware";
+}
+bool usbPowered() {
+    return true;
+}
+void requestDfu() {
+    notice("Simulation only / no DFU");
+}
 uint32_t now = 0, lastRx = 0;
 void box(int x, int y, int w, int h, int rgb, int radius) {
     rect(x, y, w, h, rgb, radius);

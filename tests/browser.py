@@ -42,6 +42,11 @@ with sync_playwright() as pw:
             assert len(result.value.path().read_text().splitlines())==4
         if title=='Settings':
             tap(55,95);expect('Light 9')
+            tap(155,215);expect('Browser simulation')
+            tap(155,215);expect('Enter USB DFU?')
+            tap(40,47);expect('Light 9')
+            tap(155,215);tap(155,215);tap(155,215);expect('Simulation only / no DFU')
+            tap(40,47);expect('Light 9')
         tap(40,45);expect('FIELD / 01')
     page.reload();tap(230,201);expect('Light 9')
     assert not errors,errors

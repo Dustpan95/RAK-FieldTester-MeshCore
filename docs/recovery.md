@@ -5,7 +5,7 @@
 ## Read-only preflight
 
 1. Charge the tester. Use a USB-C data cable. Confirm the COM port in Device Manager each time.
-2. On the stock device, use the serial console at 115200. Record `AT+VER=?` and `AT+BOOTVER=?`. The latter reads the bootloader string in the [RUI3 command handler](https://github.com/RAKWireless/RAK-nRF52-RUI/blob/v4.1.0_263/cores/nRF5/component/service/mode/cli/atcmd_general.c). Do not send AT+BOOT. Keep device IDs and keys private.
+2. With the stock application running, close any serial terminals, download [Check-Bootloader.html](../preview/Check-Bootloader.html) and open it in desktop Chrome or Edge. Select only the tester's COM port. The page sends one read-only query and closes the port. It needs no software installation, service or internet connection. A version match only identifies the reference version. If unavailable, use the serial console at 115200. Record `AT+VER=?` and `AT+BOOTVER=?`. The latter reads the bootloader string in the [RUI3 command handler](https://github.com/RAKWireless/RAK-nRF52-RUI/blob/v4.1.0_263/cores/nRF5/component/service/mode/cli/atcmd_general.c). Do not send AT+BOOT. Keep device IDs and keys private.
 3. Preserve your provisioning information securely. Verify the original [Plus V1.0.1 ZIP](https://downloads.rakwireless.com/LoRa/RAK10701-Plus/Firmware/RAK10701-PlusV1.0.1.ino.zip) using PowerShell in the download folder.
 
 ```powershell
@@ -30,3 +30,12 @@ The design requires no Arduino bootloader conversion, UF2 or SWD for a normal fu
 4. If the device cannot connect, try a known data cable and charged battery. Stop if enumeration fails. Ask RAK for VC recovery. Do not erase the chip, use generic WisBlock images or attempt a bootloader replacement.
 
 Source: [RAK Plus upgrade instructions](https://docs.rakwireless.com/product-categories/wisgate/rak10701-plus/firmware-update/). RAK describes Custom upload for L/P conversion. It does not guarantee arbitrary custom packages on a Plus. [Module USB instructions](https://docs.rakwireless.com/product-categories/wisblock/rak4631-r/dfu/firmware-update-usb/) assume an accessible WisBlock reset button. A Windows custom-image procedure is pending validation on a recoverable unit.
+
+
+## Recovery options built into the project
+
+These paths require the custom application to reach the relevant startup stage. Neither replaces independent bootloader recovery.
+
+* If the app runs, Settings → About displays the bootloader string and checks for a touch controller response and GNSS. USB firmware update asks for a second confirmation and checks USB power again before calling RUI's update entry point. Entering DFU reboots the tester. It does not transfer any files. USB power alone cannot prove a working data connection.
+* If a watchdog reset is still reported by the SoftDevice on entry to setup, the application skips external peripheral initialization and leaves the RUI USB AT console available. A periodic recovery notice identifies this mode. ATZ requests a restart. This cannot handle faults before the application starts or guarantee the reset flag survives the bootloader.
+* RAK's [forum report on USB recovery from Plus software](https://forum.rakwireless.com/t/14731) concerns an H device. A [separate P-model report](https://forum.rakwireless.com/t/13398) describes recovery after interrupted BLE updates. Neither verifies the VC procedure. The published Plus package contains the same RUI version, board variant and USB command strings as the build, which scripts/verify.sh checks alongside the application digest, signature and ELF.

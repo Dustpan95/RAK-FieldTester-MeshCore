@@ -10,3 +10,4 @@ g++ -std=c++14 -I"$C" -I"$M" tests/mesh.cpp "$M/Packet.cpp" "$C"/{SHA256,Hash,Cr
 .build/mesh-test
 scripts/sim.sh
 python3 tests/browser.py
+python3 tests/preflight.py

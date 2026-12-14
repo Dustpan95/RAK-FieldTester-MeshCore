@@ -9,6 +9,10 @@ bool change(Mode mode);
 void save();
 void exportLog();
 void survey();
+const char *bootVersion();
+const char *hardwareStatus();
+bool usbPowered();
+void requestDfu();
 bool transmit(bool advert);
 int contacts();
 const char *target();
@@ -31,6 +35,8 @@ enum Action {
     Next,
     Option,
     Confirm,
+    Dfu,
+    EnterDfu,
     Key = 100
 };
 struct Hit {
@@ -153,6 +159,27 @@ void render() {
                  mode == Monitor ? "UPLINK"
                  : mode == Scan  ? "ENERGY ONLY"
                                  : "RSSI"));
+    }
+    if (mode == Settings && s.panel == 2) {
+        text(10, 79, 2, white, "RAK10701 Plus");
+        text(10, 106, 1, muted, "RUI3 4.1.0   /   nRF52840   /   US915");
+        text(10, 126, 1, blue, fmt("Boot   %.32s", bootVersion()));
+        text(10, 146, 1, white, hardwareStatus());
+        text(10, 168, 1, usbPowered() ? mint : gold,
+             usbPowered() ? "USB power detected" : "Connect USB data cable");
+        button(6, 194, 308, 41, Dfu, "USB firmware update", blue);
+        return;
+    }
+    if (mode == Settings && s.panel == 3) {
+        text(10, 79, 2, gold, "Enter USB DFU?");
+        text(10, 107, 1, white, "This restarts the device in update mode.");
+        text(10, 125, 1, white, "Unsaved logs and chat history will be lost.");
+        text(10, 143, 1, white, "Use a verified application ZIP only.");
+        if (usbPowered())
+            button(6, 194, 308, 41, EnterDfu, "Restart in DFU", gold);
+        else
+            text(10, 177, 1, pink, "USB power required");
+        return;
     }
     if (mode == Monitor) {
         text(8, 74, 1, blue,
@@ -278,7 +305,8 @@ void tap(int x, int y) {
     notice("");
     if (id == Back && s.panel) {
         s.panel = 0;
-        save();
+        if (r.mode == Scan)
+            save();
         return;
     }
     if (id <= 6 || id == Back) {
@@ -291,6 +319,22 @@ void tap(int x, int y) {
         return;
     }
     if (r.mode == Settings) {
+        if (id == Option) {
+            s.panel = 2;
+            return;
+        }
+        if (id == Dfu && s.panel == 2) {
+            s.panel = 3;
+            return;
+        }
+        if (id == EnterDfu && s.panel == 3) {
+            s.panel = 2;
+            if (usbPowered())
+                requestDfu();
+            else
+                notice("USB power lost");
+            return;
+        }
         if (id == Confirm) {
             if (!s.panel) {
                 s.panel = 1;
@@ -313,9 +357,8 @@ void tap(int x, int y) {
             c.preset ^= 1;
         if (id == Extra)
             s.asleep = true;
-        if (id == Option)
-            notice("RAK10701+ / RUI3 / USB DFU");
-        save();
+        if (id != Extra)
+            save();
     } else if (r.mode == Monitor) {
         if (id == Middle)
             r.locked = !r.locked;

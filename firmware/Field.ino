@@ -3,6 +3,8 @@
 #include <_Adafruit_ST7789.h>
 extern "C" {
 #include <radio.h>
+#include <nrf_soc.h>
+#include <udrv_dfu.h>
 #include <nrf_crypto_rng.h>
 }
 #include "mesh_port.h"

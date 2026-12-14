@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RAK10701 Plus · Read bootloader version</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09121e;color:#f1f6fc;font:16px/1.55 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:min(90vw,580px);padding:24px 0}small{font:600 13px monospace;color:#52edba;letter-spacing:.12em}
+h1{margin:8px 0;font-size:clamp(26px,5vw,38px);line-height:1.2}p,ol{color:#bdcddd}ol{padding-left:22px}li{margin:8px 0}
+button{width:100%;font:700 17px system-ui;background:#52edba;color:#09121e;border:none;padding:16px;border-radius:10px;cursor:pointer}
+button:disabled{opacity:.5}button:focus-visible{outline:3px solid white;outline-offset:4px}
+output{display:block;margin:16px 0;background:#142437;border:1px solid #324a63;color:#f1f6fc;border-radius:12px;padding:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+code{color:#8ac4ff}
+</style>
+<main>
+<small>RAK10701 PLUS &nbsp; / &nbsp; READ ONLY</small>
+<h1>Check the bootloader version</h1>
+<p>This checks which update software is installed on the tester. It sends one version query, <code>AT+BOOTVER=?</code>, over USB at 115200 baud. It never requests device keys, starts an update or uploads results.</p>
+<ol>
+<li>Open this saved file in Chrome or Edge on Windows.</li>
+<li>Connect your stock Plus with a USB data cable. Close WisToolBox and any serial terminals.</li>
+<li>Choose the tester’s COM port. If you aren’t sure which one it is, cancel.</li>
+</ol>
+<button id="read">Select tester and read version</button>
+<output id="result" aria-live="polite">Waiting for a USB connection.</output>
+<p>A version match alone cannot confirm recovery or authorize flashing.</p>
+</main>
+<script>
+'use strict';
+const readButton=document.getElementById('read'), result=document.getElementById('result');
+if(!navigator.serial){
+  readButton.disabled=true;
+  result.textContent='Web Serial is unavailable. Open the downloaded HTML file in desktop Chrome or Edge.';
+}
+async function query(port){
+  const reader=port.readable.getReader(),writer=port.writable.getWriter();
+  const timer=setTimeout(()=>reader.cancel().catch(()=>{}),4500);
+  try{
+    await writer.write(new TextEncoder().encode('AT+BOOTVER=?\r\n'));
+    let pending='';
+    const decoder=new TextDecoder();
+    while(pending.length<4096){
+      const {done,value}=await reader.read();
+      if(done)break;
+      pending+=decoder.decode(value,{stream:true});
+      const lines=pending.split(/[\r\n]/);
+      // Only accept complete version lines. Suppress unrelated serial traffic.
+      for(const line of lines.slice(0,-1)){
+        const m=line.trim().match(/^(?:AT\+BOOTVER=)?(RUI_BOOT_[0-9.]+_[a-zA-Z0-9_-]+)$/);
+        if(m)return m[1];
+      }
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
+    writer.releaseLock();
+  }
+}
+readButton.onclick=async()=>{
+  let port,opened=false;
+  readButton.disabled=true;
+  result.textContent='Choose the tester’s COM port.';
+  try{
+    port=await navigator.serial.requestPort();
+    await port.open({baudRate:115200});
+    opened=true;
+    result.textContent='Reading version…';
+    const version=await query(port);
+    result.textContent=version?version+'\n'+(version==='RUI_BOOT_0.7_nRF52840'?
+      'Matches the reference bootloader version in RUI3 4.1.0.':'Different from the RUI3 4.1.0 reference. Keep the factory firmware installed.'):
+      'No recognized version received. Keep the factory firmware installed.';
+  }catch(e){
+    result.textContent=e.name==='NotFoundError'?'Selection canceled.':'Could not read the tester. Check the port and close other serial apps.';
+  }finally{
+    if(opened)await port.close().catch(()=>{result.textContent+='\nDisconnect the USB cable to close the port.'});
+    readButton.disabled=false;
+  }
+};
+</script>
+</html>

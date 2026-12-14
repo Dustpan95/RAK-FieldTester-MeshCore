@@ -10,9 +10,14 @@ if [[ ! -f "$stock" ]]; then
     mv "$stock.part" "$stock"
 fi
 echo "06521335715d77856d21237e25483cbddeb1e796c79c3501430158498a6c4190  $stock" | sha256sum -c -
-python3 scripts/check_dfu.py "$bsp" "$stock" "$image"
+prefix="$ARDUINO_DIRECTORIES_DATA/packages/rak_rui/tools/arm-none-eabi-gcc/9-2019q4/bin/arm-none-eabi"
+"$prefix-objcopy" -O binary --gap-fill 0xff .build/obj/Field.ino.elf .build/link-check.bin
+python3 scripts/check_dfu.py "$bsp" "$stock" "$image" .build/link-check.bin
+"$prefix-nm" .build/obj/Field.ino.elf > .build/symbols
+grep -Eq '^000fd800 A BOOT_VERSION$' .build/symbols
+grep -Eq ' T udrv_enter_dfu$' .build/symbols
 # Verify the actual linked address independently of DFU metadata.
-objdump="$ARDUINO_DIRECTORIES_DATA/packages/rak_rui/tools/arm-none-eabi-gcc/9-2019q4/bin/arm-none-eabi-objdump"
+objdump="$prefix-objdump"
 "$objdump" -h .build/obj/Field.ino.elf > .build/sections
 awk '$2==".text" && $4=="00027000" && $5=="00027000" {ok=1} END {exit !ok}' .build/sections
 (cd .build && sha256sum obj/Field.ino.zip RAK10701-PlusV1.0.1.ino.zip Simulator.html > SHA256SUMS && sha256sum -c SHA256SUMS)

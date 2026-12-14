@@ -13,6 +13,42 @@ bool hasGps = false, waiting = false, joining = false, pressed = false;
 uint32_t lastTouch = 0, lastFix = 0, redraw = 0, started = 0;
 RadioEvents_t events{};
 Point inflight{};
+bool consoleOnly = false;
+bool touchDetected = false;
+// RUI's linker exports the address of the same string used by AT+BOOTVER=?.
+extern "C" const char BOOT_VERSION[];
+const char *bootVersion() {
+    static char value[33];
+    for (unsigned i = 0; i < 32; i++) {
+        unsigned char b = BOOT_VERSION[i];
+        if (b == 0) {
+            value[i] = 0;
+            break;
+        }
+        if (b < 32 || b > 126)
+            return "Unavailable";
+        value[i] = b;
+    }
+    return value[0] ? value : "Unavailable";
+}
+const char *hardwareStatus() {
+    return fmt("Touch  %s   GNSS  %s", touchDetected ? "FT6336U" : "unconfirmed",
+               hasGps ? "online" : "missing");
+}
+bool usbPowered() {
+    uint32_t status = 0;
+    return sd_power_usbregstatus_get(&status) == NRF_SUCCESS &&
+           (status & POWER_USBREGSTATUS_VBUSDETECT_Msk);
+}
+void requestDfu() {
+    if (!usbPowered() || app.radio.mode != Settings || waiting || joining || port.sending) {
+        notice("Check USB power and radio");
+        return;
+    }
+    // Identical RUI entry point to AT+BOOT. No erase or package transfer.
+    udrv_enter_dfu();
+    notice("DFU request failed");
+}
 
 // A four-bit indexed screen fits in static RAM, with no whole-frame SPI flicker.
 class Canvas : public Adafruit_GFX {
@@ -300,7 +336,15 @@ void tickRadio(uint32_t now) {
     tuneRadio(false);
 }
 void startDevice() {
-    Serial.begin(115200);
+    Serial.begin(115200, RAK_AT_MODE);
+    uint32_t reason = 0;
+    if (sd_power_reset_reason_get(&reason) == NRF_SUCCESS && (reason & POWER_RESETREAS_DOG_Msk)) {
+        sd_power_reset_reason_clr(POWER_RESETREAS_DOG_Msk);
+        consoleOnly = true;
+    }
+    api.system.wdt.enable(16000);
+    if (consoleOnly)
+        return;
     pinMode(WB_IO2, OUTPUT);
     digitalWrite(WB_IO2, HIGH);
     pinMode(WB_IO3, OUTPUT);
@@ -313,12 +357,17 @@ void startDevice() {
     pinMode(WB_IO5, INPUT_PULLUP);
     pinMode(WB_IO6, INPUT_PULLUP);
     canvas.setTextWrap(false);
+    delay(100);
+    Wire.beginTransmission(0x38);
+    Wire.write((uint8_t)0xa0);
+    touchDetected =
+        !Wire.endTransmission() && Wire.requestFrom((uint8_t)0x38, (uint8_t)1) == 1 && Wire.read() == 2;
+    api.system.wdt.reset();
     hasGps = gps.begin();
     if (hasGps) {
         gps.setI2COutput(COM_TYPE_UBX);
         gps.setAutoPVT(true, false);
     }
-    api.system.wdt.enable(16000);
     api.lorawan.registerJoinCallback(joined);
     api.lorawan.registerRecvCallback(downlink);
     api.lorawan.registerSendCallback(uplink);
@@ -336,6 +385,17 @@ void startDevice() {
 void pollDevice() {
     api.system.wdt.reset();
     uint32_t now = millis();
+    if (consoleOnly) {
+        // Returning to rui_running() lets the SDK handle USB commands without
+        // touching the display, external sensors, or app flash again.
+        static uint32_t report = 0;
+        if (now - report >= 5000) {
+            report = now;
+            Serial.println("Field: watchdog recovery, USB AT console only. ATZ to restart.");
+        }
+        delay(10);
+        return;
+    }
     tickRadio(now);
     static uint32_t poll = 0;
     static bool button = false;
