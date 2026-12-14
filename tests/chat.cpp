@@ -23,14 +23,14 @@ struct {
 struct {
     struct {
         struct {
-            uint8_t page[100]{};
+            uint8_t page[4096]{};
             bool get(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 && n == sizeof page);
+                assert(addr == 0x11000 && (n == 100 || n == sizeof page));
                 memcpy(p, page, n);
                 return true;
             }
             bool set(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 && n == sizeof page);
+                assert(addr == 0x11000 && (n == 100 || n == sizeof page));
                 memcpy(page, p, n);
                 return true;
             }

@@ -19,6 +19,14 @@ grep -Eq ' T udrv_enter_dfu$' .build/symbols
 # Verify the actual linked address independently of DFU metadata.
 objdump="$prefix-objdump"
 "$objdump" -h .build/obj/Field.ino.elf > .build/sections
+"$objdump" -d --disassemble=service_lora_init .build/obj/Field.ino.elf > .build/lora-init
+grep -q '<service_lora_init>:' .build/lora-init
+if grep -q '<service_lora_join>' .build/lora-init; then
+    echo "Unexpected automatic LoRaWAN join during SDK startup" >&2
+    exit 1
+fi
+grep -q 'startupCommand' .build/symbols
+echo "USB startup handler linked. No direct join call in service_lora_init."
 awk '$2==".text" && $4=="00027000" && $5=="00027000" {ok=1} END {exit !ok}' .build/sections
 (cd .build && sha256sum obj/Field.ino.zip RAK10701-PlusV1.0.1.ino.zip Simulator.html > SHA256SUMS && sha256sum -c SHA256SUMS)
 # Exercise the pinned RUI uploader transport against isolated pseudo-terminals.

@@ -1,4 +1,6 @@
 #pragma once
+#include "startup.h"
+#include "storage.h"
 namespace field {
 State app;
 Clock rtc;
@@ -13,7 +15,7 @@ bool hasGps = false, waiting = false, joining = false, pressed = false;
 uint32_t lastTouch = 0, lastFix = 0, redraw = 0, started = 0;
 RadioEvents_t events{};
 Point inflight{};
-bool consoleOnly = false;
+Startup startup;
 bool touchDetected = false;
 // RUI's linker exports the address of the same string used by AT+BOOTVER=?.
 extern "C" const char BOOT_VERSION[];
@@ -106,14 +108,10 @@ void text(int x, int y, int size, int rgb, const char *t) {
         canvas.write(ch >= 32 && ch <= 126 ? ch : '?');
     }
 }
-struct Record {
-    Config cfg;
-    uint32_t resume, check;
-};
 bool store(Mode m) {
     Record rec{app.radio.cfg, m, 0};
     rec.check = crc(&rec, offsetof(Record, check));
-    return api.system.flash.set(0x10000, (uint8_t *)&rec, sizeof rec);
+    return writePage(api.system.flash, prefsOffset, (uint8_t *)&rec, sizeof rec);
 }
 void brightness() {
     analogWrite(WB_IO3, app.asleep ? 0 : 100 + app.radio.cfg.light * 15);
@@ -335,16 +333,25 @@ void tickRadio(uint32_t now) {
         app.levels.sweep(r.bins());
     tuneRadio(false);
 }
+int startupCommand(SERIAL_PORT source, char *, stParam *param) {
+    if (!param || param->argc != 1 || !startup.command(source == SERIAL_USB0, param->argv[0]))
+        return AT_PARAM_ERROR;
+    Serial.printf("ATC+FIELD=%s\r\n", startup.status());
+    return AT_OK;
+}
 void startDevice() {
     Serial.begin(115200, RAK_AT_MODE);
     uint32_t reason = 0;
-    if (sd_power_reset_reason_get(&reason) == NRF_SUCCESS && (reason & POWER_RESETREAS_DOG_Msk)) {
+    bool dog = sd_power_reset_reason_get(&reason) == NRF_SUCCESS && (reason & POWER_RESETREAS_DOG_Msk);
+    if (dog)
         sd_power_reset_reason_clr(POWER_RESETREAS_DOG_Msk);
-        consoleOnly = true;
-    }
     api.system.wdt.enable(16000);
-    if (consoleOnly)
-        return;
+    startup.begin(millis(), usbPowered(), dog, bootVersion());
+    static char cmd[] = "FIELD", usage[] = "USB startup status (?), HOLD or RUN";
+    if (!api.system.atMode.add(cmd, usage, cmd, startupCommand))
+        Serial.println("Field: USB hold command unavailable");
+}
+void startPeripherals() {
     pinMode(WB_IO2, OUTPUT);
     digitalWrite(WB_IO2, HIGH);
     pinMode(WB_IO3, OUTPUT);
@@ -372,8 +379,7 @@ void startDevice() {
     api.lorawan.registerRecvCallback(downlink);
     api.lorawan.registerSendCallback(uplink);
     Record rec{};
-    if (api.system.flash.get(0x10000, (uint8_t *)&rec, sizeof rec) &&
-        rec.check == crc(&rec, offsetof(Record, check)) && rec.cfg.valid()) {
+    if (api.system.flash.get(prefsOffset, (uint8_t *)&rec, sizeof rec) && rec.valid()) {
         app.radio.cfg = rec.cfg;
         if (rec.resume >= Chat && rec.resume <= Survey &&
             (rec.resume == Survey) == (api.lorawan.nwm.get() == 1) && store(Home))
@@ -385,13 +391,17 @@ void startDevice() {
 void pollDevice() {
     api.system.wdt.reset();
     uint32_t now = millis();
-    if (consoleOnly) {
-        // Returning to rui_running() lets the SDK handle USB commands without
-        // touching the display, external sensors, or app flash again.
+    if (startup.startOnce(now)) {
+        startPeripherals();
+        startup.ready();
+        return;
+    }
+    if (!startup.running()) {
+        // Return to rui_running() so USB commands work before any external I/O.
         static uint32_t report = 0;
         if (now - report >= 5000) {
             report = now;
-            Serial.println("Field: watchdog recovery, USB AT console only. ATZ to restart.");
+            Serial.printf("Field: %s / USB console\r\n", startup.status());
         }
         delay(10);
         return;

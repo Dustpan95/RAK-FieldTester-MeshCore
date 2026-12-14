@@ -21,9 +21,13 @@ For the simulator, save the HTML file and open it in a modern browser with WebAs
 | Field Testing | Provision your own OTAA settings via RUI3 first. Select the corresponding US915 bank, tap Join, wait for success, then Start. This sends location with a valid fix. Pause before CSV export. Capture USB serial at 115200 and retain only CSV rows. Export before switching radio stacks or powering off. |
 | Settings | Cycle brightness, screen timeout (0 disables), US915 sub-band and 910.525 MHz bandwidth. About shows bootloader and peripheral status. Entering USB update mode requires USB power and confirmation. Tap Reset twice to reset preferences. This retains the Mesh identity and RUI network credentials. Sleep blanks the display. Tap to wake. |
 
+## ChirpStack survey integration
+
+For an authorized device in ChirpStack v4, open the device profile, choose the JavaScript codec, and paste [chirpstack.js](integrations/chirpstack.js). Match the US915 sub-band to the gateway. A survey sends an 11-byte uplink on port 10. The codec returns a 16-bit sequence number and a fix flag. It includes latitude and longitude in degrees only with a valid fix. The sequence wraps after 65535 and restarts after reboot. This is a project-specific profile. Keep the original RAK profile separate.
+
 ## Cloud build
 
-Use x86-64 Linux with Bash, curl, tar, g++, Python 3.12, cryptography and Playwright with Chromium. See [CI](.github/workflows/build.yml) for the browser installation. Run from the repository root.
+Use x86-64 Linux with Bash, curl, tar, g++, Node.js 20+, Python 3.12, cryptography and Playwright with Chromium. See [CI](.github/workflows/build.yml) for the browser installation. Run from the repository root.
 
 ```sh
 scripts/setup.sh
@@ -32,7 +36,7 @@ scripts/build.sh
 scripts/verify.sh
 ```
 
-Setup downloads checksum-pinned Arduino CLI, WASI SDK and upstream sources, installs the RAK nRF52 RUI3 4.1.0 core and SparkFun GNSS 2.2.27, and corrects one channel-mask loop in the isolated BSP. Default tool location is `.tools/`. Set `FIELD_TOOLS` to an absolute directory to reuse a cloud cache. The Arduino CLI needs the configured HTTPS proxy where applicable.
+Setup downloads checksum-pinned Arduino CLI, WASI SDK and upstream sources, installs the RAK nRF52 RUI3 4.1.0 core and SparkFun GNSS 2.2.27, and applies the [documented RUI3 startup, channel mask and flash checks](docs/architecture.md#toolchain-choices) in the isolated BSP. Default tool location is `.tools/`. Set `FIELD_TOOLS` to an absolute directory to reuse a cloud cache. The Arduino CLI needs the configured HTTPS proxy where applicable.
 
 The tests build `.build/Simulator.html`, run native sanitizer tests, exercise two official MeshCore clients over a simulated link and click through the WebAssembly UI in Chromium. The build outputs a local, **unreleased** `.build/obj/Field.ino.zip`. Verification checks the official Plus factory archive, both Nordic application packages and the linked start address, then writes `.build/SHA256SUMS`. It also sends both packages through the RUI Linux host tool to simulated receivers on private pseudo-terminals. No USB device is required or selected. Never install the generated full HEX. Build timestamps and signatures can change checksums across runs.
 

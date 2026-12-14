@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
+python3 "$ROOT/scripts/prepare_bsp.py"
 B="$ROOT/.build"
 S="$B/Field"
 D="$S/src"
@@ -20,4 +21,4 @@ for region in AS923 AU915 CN470 CN779 EU433 EU868 KR920 IN865 RU864 LA915; do
 done
 arduino-cli compile --jobs 4 --fqbn "$FQBN:${opts}supportUS915=1" --build-path "$B/obj" \
   --build-property "compiler.cpp.extra_flags=-I$ROOT/compat -I$D -DMAX_GROUP_CHANNELS=2 -DMAX_CONTACTS=12 -DED25519_NO_SEED -std=gnu++14" \
-  --build-property "compiler.c.extra_flags=-I$D -DED25519_NO_SEED" "$S"
+  --build-property "compiler.c.extra_flags=-DFIELD_MANUAL_JOIN -I$D -DED25519_NO_SEED" "$S"

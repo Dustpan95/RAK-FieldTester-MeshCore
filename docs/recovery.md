@@ -57,7 +57,21 @@ Source: [RAK Plus upgrade instructions](https://docs.rakwireless.com/product-cat
 
 ## Recovery options built into the project
 
-These paths require the custom application to reach the relevant startup stage. Neither replaces independent bootloader recovery.
+These paths require the custom application to reach the relevant startup stage. These are application features and cannot restore a device if RUI itself never starts.
+
+### Project startup console
+
+The following commands are for the custom application on a recoverable bench unit. They do not exist on the factory Plus. With USB power detected at startup the application gives RUI eight seconds to process USB commands before enabling its external peripherals. The display may stay dark during this interval. Battery-only startup skips the delay.
+
+| USB command at 115200 with CRLF | Behavior |
+| --- | --- |
+| `ATC+FIELD=?` | Returns the current startup state. |
+| `ATC+FIELD=HOLD` | During WAIT, keeps the application in HELD until RUN or restart. No configuration is written. |
+| `ATC+FIELD=RUN` | Ends WAIT or HELD and starts peripherals on the next loop. |
+
+WATCHDOG and BOOT_MISMATCH stay in the console and reject RUN. STARTING and ACTIVE reject HOLD. These commands do not perform DFU. The console can only be used if USB enumerates and the RUI event loop is functioning. The time available to a user may be shorter than eight seconds because Windows needs to detect the port. The pause is tested in native code only.
+
+### Other recovery paths
 
 * If the app runs, Settings → About displays the bootloader string and checks for a touch controller response and GNSS. USB firmware update asks for a second confirmation and checks USB power again before calling RUI's update entry point. Entering DFU reboots the tester. It does not transfer any files. USB power alone cannot prove a working data connection.
 * If a watchdog reset is still reported by the SoftDevice on entry to setup, the application skips external peripheral initialization and leaves the RUI USB AT console available. A periodic recovery notice identifies this mode. ATZ requests a restart. This cannot handle faults before the application starts or guarantee the reset flag survives the bootloader.

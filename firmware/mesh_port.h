@@ -3,7 +3,7 @@
 #include <helpers/StaticPoolPacketManager.h>
 #include <helpers/SimpleMeshTables.h>
 #include <udrv_trng.h>
-#include "core.h"
+#include "storage.h"
 
 namespace field {
 struct Clock : mesh::RTCClock, mesh::MillisecondClock {
@@ -73,25 +73,21 @@ struct Messenger : BaseChatMesh {
     bool init() {
         if (active)
             return true;
-        struct Keys {
-            uint8_t bytes[96];
-            uint32_t check;
-        } keys{};
-        if (!api.system.flash.get(0x11000, (uint8_t *)&keys, sizeof keys))
+        Keys keys{};
+        if (!api.system.flash.get(identityOffset, (uint8_t *)&keys, sizeof keys))
             return false;
         if (keys.check == crc(keys.bytes, 96) && mesh::LocalIdentity::validatePrivateKey(keys.bytes)) {
             self_id.readFrom(keys.bytes, 96);
         } else {
-            for (auto b : keys.bytes)
-                if (b != 0xff && b != 0)
-                    return false;
+            if (!erased(reinterpret_cast<const uint8_t *>(&keys), sizeof keys))
+                return false;
             do {
                 self_id = mesh::LocalIdentity(getRNG());
             } while (!self_id.pub_key[0] || self_id.pub_key[0] == 255);
             if (self_id.writeTo(keys.bytes, 96) != 96)
                 return false;
             keys.check = crc(keys.bytes, 96);
-            if (!api.system.flash.set(0x11000, (uint8_t *)&keys, sizeof keys))
+            if (!writePage(api.system.flash, identityOffset, (uint8_t *)&keys, sizeof keys))
                 return false;
         }
         BaseChatMesh::begin();
