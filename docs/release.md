@@ -5,7 +5,7 @@
 | Evidence | Scope |
 | --- | --- |
 | Compiled | nRF52840 application, RUI3 LoRaWAN, SX1262 adaptation, official MeshCore, display, FT6336U reads, GNSS, persistence and watchdog |
-| Native tested | Header/length matrix, EUI order, filters, all sub-bands, timer rollover, scan statistics, payload privacy, MeshCore packet encode/decode and hash |
+| Native tested | Header/length matrix, EUI order, filters, all sub-bands, timer rollover, scan statistics, payload privacy, MeshCore packet encode/decode and hash, two-client discovery, identity storage, GPS opt-in, group and direct messages and ACK over an in-memory link |
 | Browser tested | Six modes, keyboard and queue, monitor filtering, tuning, lock, synthetic OTAA and CSV, local preferences |
 | Physically verified | None. No equipment was touched. |
 

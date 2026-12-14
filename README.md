@@ -34,7 +34,7 @@ scripts/verify.sh
 
 Setup downloads checksum-pinned Arduino CLI, WASI SDK and upstream sources, installs the RAK nRF52 RUI3 4.1.0 core and SparkFun GNSS 2.2.27, and corrects one channel-mask loop in the isolated BSP. Default tool location is `.tools/`. Set `FIELD_TOOLS` to an absolute directory to reuse a cloud cache. The Arduino CLI needs the configured HTTPS proxy where applicable.
 
-The tests build `.build/Simulator.html`, run native sanitizer tests, exercise the official MeshCore packet implementation and click through the WebAssembly UI in Chromium. The build outputs a local, **unreleased** `.build/obj/Field.ino.zip`. Verification checks the official Plus factory archive, both Nordic application packages and the linked start address, then writes `.build/SHA256SUMS`. Never install the generated full HEX. Build timestamps and signatures can change checksums across runs.
+The tests build `.build/Simulator.html`, run native sanitizer tests, exercise two official MeshCore clients over a simulated link and click through the WebAssembly UI in Chromium. The build outputs a local, **unreleased** `.build/obj/Field.ino.zip`. Verification checks the official Plus factory archive, both Nordic application packages and the linked start address, then writes `.build/SHA256SUMS`. Never install the generated full HEX. Build timestamps and signatures can change checksums across runs.
 
 [Architecture and payload format](docs/architecture.md) · [Third-party notices](docs/licenses.md)
 

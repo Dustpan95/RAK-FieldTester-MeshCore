@@ -8,6 +8,7 @@ C="$TOOLS/crypto/libraries/Crypto"
 M="$TOOLS/mesh/src"
 g++ -std=c++14 -I"$C" -I"$M" tests/mesh.cpp "$M/Packet.cpp" "$C"/{SHA256,Hash,Crypto}.cpp -o .build/mesh-test
 .build/mesh-test
+scripts/chat-test.sh
 scripts/sim.sh
 python3 tests/browser.py
 python3 tests/preflight.py
