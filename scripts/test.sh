@@ -3,6 +3,7 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 mkdir -p .build/flash-mocks
 python3 scripts/prepare_bsp.py
+python3 tests/build_stamp.py
 touch .build/flash-mocks/{pin_define,uhal_flash}.h
 flash="$ARDUINO_DIRECTORIES_DATA/packages/rak_rui/hardware/nrf52/4.1.0/cores/nRF5/component/udrv/flash"
 gcc -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I.build/flash-mocks -I"$flash" tests/rui_flash.c -o .build/rui-flash

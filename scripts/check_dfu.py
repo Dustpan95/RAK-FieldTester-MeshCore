@@ -1,5 +1,5 @@
 """Verify the Nordic application-only DFU format emitted by RUI3 4.1.0."""
-import hashlib, json, re, struct, sys, zipfile
+import hashlib, json, os, re, struct, sys, zipfile
 from pathlib import Path
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
@@ -70,4 +70,7 @@ if __name__ == "__main__":
                        b"WisCore_RAK4631_Board/rui_inner_main.c"]:
             require(marker in data.replace(b"\\", b"/"), f"missing expected build marker {marker!r}")
     require(project == Path(binary).read_bytes(), "DFU application differs from linked ELF")
+    for path in (Path.cwd(), Path(os.environ["TOOLS"])):
+        require(os.fsencode(path) + b"/" not in project, "local build path in application")
+    require(b"deps/data/packages/rak_rui/" in project, "SDK path mapping missing")
     print("Factory and candidate board, RUI and USB command markers match. ELF bytes verified.")

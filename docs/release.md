@@ -1,6 +1,6 @@
 # v0.1 engineering snapshot
 
-**No installation approval.** The application-only build was linked in Linux for RUI3 4.1.0 with US915 support. The development run reported 418,504 bytes of program storage and 132,824 bytes of static RAM. This does not measure stack high-water or heap availability on a device. Use scripts/verify.sh after each build to record actual hashes. The simulator and read-only bootloader checker are the only browser downloads.
+**No installation approval.** The application-only build was linked in Linux for RUI3 4.1.0 with US915 support. The development run reported 418,200 bytes of program storage and 132,824 bytes of static RAM after path normalization. This does not measure stack high-water or heap availability on a device. Use scripts/verify.sh after each build to record actual hashes. The simulator and read-only bootloader checker are the only browser downloads.
 
 | Evidence | Scope |
 | --- | --- |
@@ -18,7 +18,13 @@ No Bluetooth companion protocol, deep sleep, secure credential erase, adaptive f
 
 The [previous clean build](https://github.com/Dustpan95/RAK-FieldTester-MeshCore/actions/runs/49419516254) passed on 6d08171. The subsequent development build with startup and storage checks produced a 419,320-byte application. The DFU archive matched the linked ELF, passed signature checks and transferred to a simulated serial receiver. Its ZIP SHA-256 was `3d67d46819f912dc75e92a7b19b3e13980165278143dd0d19520387ffaaa9d9e`. Build paths, timestamps and signatures can vary between environments. Use the checksum list generated for each build.
 
-[Clean CI for ef9ee4d](https://github.com/Dustpan95/RAK-FieldTester-MeshCore/actions/runs/49420599942) passed native, browser, ChirpStack codec, firmware, ELF, package and simulated serial checks. The clean runner reported 419,392 program bytes, 132,824 bytes of globals and a 420,208-byte application. The development and CI images differ in size by 888 bytes. The development image contains 23 absolute paths. The exact cause of the size difference has not been isolated.
+[Clean CI for ef9ee4d](https://github.com/Dustpan95/RAK-FieldTester-MeshCore/actions/runs/49420599942) passed native, browser, ChirpStack codec, firmware, ELF, package and simulated serial checks. The clean runner reported 419,392 program bytes, 132,824 bytes of globals and a 420,208-byte application. The original development and CI images differed in size by 888 bytes. Remapping only the SDK directory from the cloud path to the runner path with the original RUI timestamp reproduced that exact difference. Seventeen file references grew by 52 bytes each, with the remaining four bytes consistent with alignment.
+
+## Reproducing an application
+
+GCC now maps local paths to `field` and `deps` and the RUI build timestamp comes from the commit time in UTC or an explicit `SOURCE_DATE_EPOCH`. A test using 1797291430 as the epoch and separate source and dependency directories produced identical 419,016-byte applications with SHA-256 `126df7b814dd95d79643971862f3b0c131a38f69a0ca8d476965b0bdaf4dda5e`. A different commit time can change this digest even if only the documentation changed.
+
+For each build, compare the SHA-256 of `link-check.bin` in the verification output. This is the linked application checked byte-for-byte against the signed ZIP. Nordic's packager can sign identical bytes differently. Verify the signature and use the ZIP checksum for the particular archive being transferred. The build does not claim byte-identical ZIPs. Matching a hash does not prove hardware recovery.
 
 The serial checker passed simulated stream tests and the owner reported a match over USB. WisToolBox connectivity remains unresolved.
 
