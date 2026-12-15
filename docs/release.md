@@ -8,7 +8,15 @@
 | Native tested | USB startup pause, watchdog and version locks, mocked flash errors and page conflicts, ChirpStack v4 decoder against the firmware encoder, header/length matrix, EUI order, filters, all sub-bands, timer rollover, scan statistics, payload privacy, MeshCore packet encode/decode and hash, two-client discovery, identity storage, GPS opt-in, group and direct messages and ACK over an in-memory link |
 | Browser tested | Six modes, keyboard and queue, monitor filtering, tuning, lock, synthetic OTAA and CSV, local preferences |
 | Simulated serial DFU | The RUI Linux host tool transmitted both the project and factory ZIP contents to separate virtual serial ports. Each init packet and application matched its archive byte for byte. |
-| Owner-reported hardware check | A Plus running the manufacturer's firmware returned `RUI_BOOT_0.7_nRF52840` over USB. No custom code has been tested on the device. |
+| Owner-reported hardware check | A Plus running the manufacturer's firmware returned `RUI_BOOT_0.7_nRF52840` over USB. The owner then installed 5d77fed and reached the MeshCore send warning on the touchscreen. The clock fix has yet to run on the tester. |
+
+## MeshCore send warning in 5d77fed
+
+With automatic reports enabled and implicit reads disabled, SparkFun 2.2.27 returns false from `getPVT()`. This prevented the application from reading GPS time and position. The new build enables implicit reads and distinguishes missing time, a radio fault and a pending direct acknowledgement. The old warning alone cannot identify the cause on a specific unit.
+
+After entering MeshCore, give the receiver a clear view of the sky or tap **Set UTC**. Enter the current UTC year, month, day, hour and minute (12 digits in 24-hour format). Check the UTC date as it may differ from the local date. Tap **Set** at the start of the minute. Gold indicates a manual clock, green indicates a clock synchronized by GPS. A reboot clears the clock. Keep **GPS private** selected to omit location. Retry **Advert** or reopen **Write** and tap **Send**. An unsuccessful send keeps the draft and never retries automatically. **Queued** indicates local acceptance only.
+
+Native tests cover a simulated receiver, invalid dates, time without position and stale coordinates. Browser tests cover the keypad, retained draft and transition to simulated GPS time. On-air reception and physical GNSS operation remain unverified.
 
 Open work includes VC recovery if the application fails to start, electrical and touch validation, on-air MeshCore interoperability, GNSS time and entropy checks, compliant RF testing, live ChirpStack integration, power measurements and watchdog fault injection. The simulator skips hardware reboot delays and simulates joins and sends. It does not exercise RF, crypto exchange or GNSS silicon.
 

@@ -58,8 +58,17 @@ struct Node {
         memset(api.system.flash.page, 255, sizeof api.system.flash.page);
         app.radio.enter(field::Chat, millis());
         assert(chat.init());
-        assert(!chat.send(true));
+        assert(!chat.send(true) && app.txError == field::needUtc);
+        assert(!rtc.getCurrentTime());
+        app.synced();
+        assert(!app.txError);
         rtc.setCurrentTime(1800000000);
+        app.radio.fault = true;
+        assert(!chat.send(true) && strstr(app.txError, "Radio fault"));
+        app.radio.fault = false;
+        app.recipient = 2;
+        assert(!chat.send(false) && strstr(app.txError, "Contact missing"));
+        app.recipient = 0;
     }
     void poll(Node &peer) {
         chat.loop();
@@ -107,7 +116,9 @@ int main() {
     for (int i = 0; i < 3; i++) {
         a.app.recipient = i;
         snprintf(a.app.draft, sizeof a.app.draft, "TEST %d", i);
-        assert(a.chat.send(false));
+        assert(a.chat.send(false) && !a.app.txError);
+        if (i == 2)
+            assert(!a.chat.send(false) && strstr(a.app.txError, "previous direct ACK"));
         exchange();
         printf("Peer received %s\n", b.app.messages.at(0).s);
         assert(strstr(b.app.messages.at(0).s, a.app.draft));

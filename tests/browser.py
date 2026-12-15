@@ -49,6 +49,26 @@ with sync_playwright() as pw:
             tap(40,47);expect('Light 9')
         tap(40,45);expect('FIELD / 01')
     page.reload();tap(230,201);expect('Light 9')
+    # Drive frames explicitly to start indoors without an initial GPS sample.
+    page.add_init_script("window.setInterval=()=>0")
+    page.reload()
+    page.evaluate("app.frame(100,0)")
+    tap(70,60);expect('Set UTC')
+    tap(260,213);tap(175,88);tap(262,215);expect('Wait for GPS or tap Set UTC')
+    tap(250,171);expect('YYYY-MM-DD')
+    def number(d):
+        i=int(d)-1
+        if i<0: tap(154,216)
+        else: tap(54+104*(i%3),88+42*(i//3))
+    for digit in '202602281260': number(digit)
+    tap(260,215);expect('Use UTC')
+    tap(50,215);tap(50,215);number('3');number('4')
+    tap(260,215);expect('12:34 UTC')
+    tap(260,213);expect('Y');tap(262,215);expect('Queued > Y')
+    page.evaluate('app.frame(100,1)');expect('12:00 UTC')
+    tap(250,171);expect('Clock synced by GPS')
+    page.evaluate('app.frame(100,0)');tap(155,215);expect('Queued > Advertisement')
+    print('Missing time, manual UTC, retained draft, GPS sync and indoor advert passed')
     assert not errors,errors
     print('Six screens, keyboard, packet filter, scan lock, bandwidth, survey CSV and settings passed')
     browser.close()

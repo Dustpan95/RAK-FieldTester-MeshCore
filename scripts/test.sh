@@ -10,6 +10,8 @@ gcc -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I.b
 .build/rui-flash
 g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/core.cpp -o .build/test
 .build/test
+g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/navigation.cpp -o .build/navigation
+.build/navigation
 g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/startup.cpp -o .build/startup-test
 .build/startup-test
 g++ -std=c++14 -Wall -Wextra -Werror -Ifirmware tests/survey.cpp -o .build/survey-test

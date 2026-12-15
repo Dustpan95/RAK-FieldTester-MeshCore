@@ -1,5 +1,5 @@
 #pragma once
-#include "core.h"
+#include "navigation.h"
 #include <stdarg.h>
 namespace field {
 // Logical 320 x 240 display. Device and browser supply only drawing and I/O.
@@ -13,6 +13,8 @@ const char *bootVersion();
 const char *hardwareStatus();
 bool usbPowered();
 void requestDfu();
+uint32_t meshTime();
+void setMeshTime(uint32_t utc);
 bool transmit(bool advert);
 int contacts();
 const char *target();
@@ -37,6 +39,7 @@ enum Action {
     Confirm,
     Dfu,
     EnterDfu,
+    EditUtc,
     Key = 100
 };
 struct Hit {
@@ -128,6 +131,20 @@ void render() {
         }
         return;
     }
+    if (mode == Chat && s.panel == 2) {
+        button(6, 28, 69, 36, Back, "Back", accent);
+        text(86, 30, 1, s.notice[0] ? gold : muted,
+             s.notice[0] ? s.notice : "UTC   YYYY-MM-DD HH:MM   /   24 hour");
+        char value[] = "____-__-__ __:__";
+        for (int i = 0, j = 0; value[i] && s.utcInput[j]; ++i)
+            if (value[i] == '_')
+                value[i] = s.utcInput[j++];
+        text(86, 47, 2, white, value);
+        for (int i = 0; i < 9; ++i)
+            button(6 + 104 * (i % 3), 70 + 42 * (i / 3), 100, 38, Key + i + 1, fmt("%d", i + 1));
+        row(Less, "Del", Key, "0", Confirm, "Set");
+        return;
+    }
     if (mode == Chat && s.panel == 1) {
         text(8, 31, 1, muted, fmt("TO  %.26s", target()));
         text(8, 49, 2, white, s.draft + (strlen(s.draft) > 19 ? strlen(s.draft) - 19 : 0));
@@ -144,6 +161,8 @@ void render() {
     button(6, 28, 69, 36, Back, s.panel ? "Back" : "Home", accent);
     if (s.notice[0])
         text(81, 42, 1, gold, s.notice);
+    else if (mode == Chat && s.txError)
+        text(81, 42, 1, gold, s.txError);
     else if (mode == Chat)
         text(84, 40, 2, mint, fmt("%.19s", target()));
     else if (mode == Settings)
@@ -269,7 +288,11 @@ void render() {
                 text(8, 116 + i * 15, 1, white, fmt("%.45s", m + i * 45));
         } else
             text(8, 119, 1, muted, "Waiting for advertisements");
-        text(8, 170, 1, muted, fmt("RX %d dBm  %d dB     %d CONTACTS", s.rssi, s.snr, contacts()));
+        text(8, 170, 1, muted, fmt("RX %d dBm  %d dB   %d peers", s.rssi, s.snr, contacts()));
+        uint32_t t = meshTime();
+        button(195, 156, 119, 35, EditUtc,
+               t ? fmt("%02u:%02u UTC", unsigned(t / 3600 % 24), unsigned(t / 60 % 60)) : "Set UTC",
+               s.gpsTime ? mint : gold);
         row(Left, "History", Middle, "Advert", Right, "Write");
     } else if (mode == Settings) {
         button(6, 71, 151, 51, Left, fmt("Light %d", c.light));
@@ -303,6 +326,7 @@ void tap(int x, int y) {
     if (!id)
         return;
     notice("");
+    s.txError = nullptr;
     if (id == Back && s.panel) {
         s.panel = 0;
         if (r.mode == Scan)
@@ -417,6 +441,37 @@ void tap(int x, int y) {
         if (id == Right)
             survey();
     } else if (r.mode == Chat) {
+        if (id == EditUtc) {
+            if (s.gpsTime)
+                notice("Clock synced by GPS");
+            else {
+                s.utcInput[0] = 0;
+                s.panel = 2;
+            }
+            return;
+        }
+        if (s.panel == 2) {
+            size_t count = strlen(s.utcInput);
+            if (s.gpsTime) {
+                notice("Clock synced by GPS");
+                s.panel = 0;
+            } else if (id >= Key && id <= Key + 9 && count < 12) {
+                s.utcInput[count] = '0' + (id - Key);
+                s.utcInput[count + 1] = 0;
+            } else if (id == Less && count)
+                s.utcInput[count - 1] = 0;
+            else if (id == Confirm) {
+                uint32_t t = enteredUtc(s.utcInput);
+                if (!t)
+                    notice("Use UTC YYYY-MM-DD HH:MM (2024-2099)");
+                else {
+                    setMeshTime(t);
+                    s.panel = 0;
+                    notice("UTC set / retry send");
+                }
+            }
+            return;
+        }
         size_t n = strlen(s.draft);
         if (id == Extra)
             s.sharing = !s.sharing;
@@ -443,8 +498,7 @@ void tap(int x, int y) {
                 s.message("Queued", adv ? "Advertisement" : s.draft);
                 if (!adv)
                     s.draft[0] = 0;
-            } else
-                notice("Check GPS time, link or pending TX");
+            }
         }
     }
 }

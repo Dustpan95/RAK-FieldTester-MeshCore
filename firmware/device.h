@@ -141,6 +141,12 @@ const char *target() {
         return c.name;
     return "# Public";
 }
+uint32_t meshTime() {
+    return rtc.getCurrentTime();
+}
+void setMeshTime(uint32_t utc) {
+    rtc.setCurrentTime(utc);
+}
 bool transmit(bool adv) {
     return chat.send(adv);
 }
@@ -373,7 +379,7 @@ void startPeripherals() {
     hasGps = gps.begin();
     if (hasGps) {
         gps.setI2COutput(COM_TYPE_UBX);
-        gps.setAutoPVT(true, false);
+        enableNavigation(gps);
     }
     api.lorawan.registerJoinCallback(joined);
     api.lorawan.registerRecvCallback(downlink);
@@ -441,21 +447,13 @@ void pollDevice() {
         sensors = now;
         int bat = analogRead(WB_A0);
         app.battery = bat >= 635 ? 100 : bat >= 604 ? 75 : bat >= 584 ? 50 : bat >= 562 ? 25 : 0;
-        if (hasGps && gps.getPVT(10)) {
-            app.gps.ok = gps.getGnssFixOk(0);
-            if (gps.getDateValid(0) && gps.getTimeValid(0)) {
-                uint32_t epoch = gps.getUnixEpoch((uint16_t)0);
-                if (epoch > 1700000000u)
-                    rtc.setCurrentTime(epoch);
-            }
-            if (app.gps.ok) {
-                app.gps.lat = gps.getLatitude(0);
-                app.gps.lon = gps.getLongitude(0);
-                lastFix = now;
+        if (hasGps) {
+            uint32_t utc = readNavigation(gps, app.gps, now, lastFix);
+            if (utc) {
+                setMeshTime(utc);
+                app.synced();
             }
         }
-        if (now - lastFix > 5000 || !app.gps.ok)
-            app.gps = Fix{};
         if (app.radio.cfg.sleep && now - lastTouch >= 60000u * app.radio.cfg.sleep) {
             app.asleep = true;
             brightness();

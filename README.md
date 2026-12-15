@@ -2,7 +2,7 @@
 
 Experimental C++ firmware for a US915 RAK10701 Plus field tester. It combines a standalone MeshCore client, passive LoRaWAN monitoring, a frequency sweep, a signal meter and an OTAA survey tool with touchscreen settings.
 
-**Engineering build only. No flash release.** The RUI3 application compiles and passes offline package checks. This project has not run on a physical revision VC tester. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
+**Engineering build only. No flash release.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. The subsequent timing fix awaits hardware testing. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
 
 [Download the read-only bootloader checker](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Check-Bootloader.html) · [Download the touchscreen simulator](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Simulator.html) · [Checksums](preview/SHA256SUMS) · [Release notes](docs/release.md)
 
@@ -14,7 +14,7 @@ For the simulator, save the HTML file and open it in a modern browser with WebAs
 
 | Screen | Operation |
 | --- | --- |
-| MeshCore | Cycle Public, #field and discovered contacts with **To / next**. Tap Write, type, then Send. Advert sends a node announcement. GPS sharing is off on entry. Both groups are public. A queue entry does not confirm delivery. |
+| MeshCore | Cycle Public, #field and discovered contacts with **To / next**. Wait for UTC or tap **Set UTC** and enter the current UTC date and time (YYYYMMDDHHMM). Tap Write, type, then Send. Advert sends a node announcement. GPS sharing is off on entry. Both groups are public. A queue entry does not confirm delivery. |
 | LoRaWAN Monitor | Cycles one channel and data rate at a time. Lock the current tuple, browse History and tap Filter to match a displayed DevEUI or DevAddr. A join request can be seen before activation. No keys, MIC verification, payload decryption or device identity inference. |
 | Freq Scanner | Setup cycles through start, end, step and dwell. Use + and − then Back. White marks show peak hold, yellow shows energy over the last sweep median by more than 10 dB. Lock holds the current frequency. |
 | Signal Meter | Tune by 1 MHz or 100 kHz, cycle bandwidth and read instantaneous RSSI, running extrema and mean. Retuning resets the trace. SNR appears only after a matching LoRa packet. |

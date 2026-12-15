@@ -165,6 +165,7 @@ inline void payload(uint8_t *p, uint16_t seq, Fix f) {
 struct Line {
     char s[96];
 };
+constexpr char needUtc[] = "Wait for GPS or tap Set UTC";
 struct State {
     RadioManager radio;
     Levels levels;
@@ -178,6 +179,18 @@ struct State {
     bool sharing = false, running = false, joined = false, asleep = false;
     char filter[17]{}, draft[65]{}, notice[40]{};
     int panel = 0;
+    bool gpsTime = false;
+    char utcInput[13]{};
+    const char *txError = nullptr;
+    bool reject(const char *reason) {
+        txError = reason;
+        return false;
+    }
+    void synced() {
+        gpsTime = true;
+        if (txError == needUtc)
+            txError = nullptr;
+    }
     void message(const char *who, const char *body) {
         Line l{};
         snprintf(l.s, sizeof l.s, "%.20s > %.70s", who, body);

@@ -9,7 +9,14 @@ namespace field {
 struct Clock : mesh::RTCClock, mesh::MillisecondClock {
     uint32_t epoch = 0, base = 0;
     unsigned long getMillis() override { return millis(); }
-    uint32_t getCurrentTime() override { return epoch + (millis() - base) / 1000; }
+    uint32_t getCurrentTime() override {
+        if (!epoch)
+            return 0;
+        const uint32_t elapsed = uint32_t(millis() - base) / 1000;
+        epoch += elapsed;
+        base += elapsed * 1000;
+        return epoch;
+    }
     void setCurrentTime(uint32_t t) override {
         epoch = t;
         base = millis();
@@ -140,28 +147,37 @@ struct Messenger : BaseChatMesh {
         s.message("System", "No acknowledgement");
     }
     bool send(bool advert) {
-        if (!active || !clock.epoch || s.radio.fault || s.radio.mode != Chat)
-            return false;
+        s.txError = nullptr;
+        if (!active || s.radio.mode != Chat)
+            return s.reject("Mesh inactive / reopen MeshCore");
+        if (s.radio.fault)
+            return s.reject("Radio fault / wait for retry");
+        if (!clock.epoch)
+            return s.reject(needUtc);
         if (advert) {
             auto p = s.sharing && s.gps.ok ? createSelfAdvert("Field", s.gps.lat / 1e7, s.gps.lon / 1e7)
                                            : createSelfAdvert("Field");
             if (!p)
-                return false;
+                return s.reject("Advert unavailable / retry");
             sendFlood(p);
             return true;
         }
         if (s.recipient < 2) {
             ChannelDetails channel{};
-            return getChannel(s.recipient, channel) &&
-                   sendGroupMessage(clock.getCurrentTimeUnique(), channel.channel, "Field", s.draft,
-                                    strlen(s.draft));
+            if (!getChannel(s.recipient, channel))
+                return s.reject("Channel unavailable / change To");
+            return sendGroupMessage(clock.getCurrentTimeUnique(), channel.channel, "Field", s.draft,
+                                    strlen(s.draft)) ||
+                   s.reject("Group send failed / retry");
         }
-        if (pending || !getContactByIdx(MAX_ANON_CONTACTS + s.recipient - 2, dest))
-            return false;
+        if (pending)
+            return s.reject("Waiting for previous direct ACK");
+        if (!getContactByIdx(MAX_ANON_CONTACTS + s.recipient - 2, dest))
+            return s.reject("Contact missing / change To");
         uint32_t timeout;
         pending = sendMessage(dest, clock.getCurrentTimeUnique(), 0, s.draft, ack, timeout) !=
                   MSG_SEND_FAILED;
-        return pending;
+        return pending || s.reject("Direct send failed / retry");
     }
 };
 } // namespace field

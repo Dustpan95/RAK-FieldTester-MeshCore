@@ -45,8 +45,16 @@ const char *target() {
            : app.recipient == 2 ? "Hilltop"
                                 : "Base";
 }
+uint32_t epoch = 0, clockStart = 0;
+uint32_t meshTime() {
+    return epoch ? epoch + (now - clockStart) / 1000 : 0;
+}
+void setMeshTime(uint32_t utc) {
+    epoch = utc;
+    clockStart = now;
+}
 bool transmit(bool) {
-    return true;
+    return meshTime() || app.reject(needUtc);
 }
 void survey() {
     if (!app.joined) {
@@ -144,6 +152,10 @@ int frame(int dt, int fix) {
     if (!fix)
         app.gps.lat = app.gps.lon = 0;
     else {
+        if (!app.gpsTime) {
+            setMeshTime(utcSeconds(2026, 1, 1, 12, 0, 0));
+            app.synced();
+        }
         app.gps.lat = 410000000 + now / 100;
         app.gps.lon = -930000000;
     }
