@@ -2,7 +2,7 @@
 
 Experimental C++ firmware for a US915 RAK10701 Plus field tester. It combines a standalone MeshCore client, passive LoRaWAN monitoring, a frequency sweep, a signal meter and an OTAA survey tool with touchscreen settings.
 
-**Engineering build only. No flash release.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. The subsequent timing fix awaits hardware testing. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
+**Field 0.2 · Experimental source build.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. The subsequent clock fix and 0.2 features await hardware testing. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
 
 [Download the read-only bootloader checker](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Check-Bootloader.html) · [Download the touchscreen simulator](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Simulator.html) · [Checksums](preview/SHA256SUMS) · [Release notes](docs/release.md)
 
@@ -12,14 +12,16 @@ For the simulator, save the HTML file and open it in a modern browser with WebAs
 
 ## Using the instrument
 
+See the [Field 0.2 guide](docs/field-guide.md) for browser updates, device discovery, authorized session decoding and MeshCore setup.
+
 | Screen | Operation |
 | --- | --- |
-| MeshCore | Cycle Public, #field and discovered contacts with **To / next**. Wait for UTC or tap **Set UTC** and enter the current UTC date and time (YYYYMMDDHHMM). Tap Write, type, then Send. Advert sends a node announcement. GPS sharing is off on entry. Both groups are public. A queue entry does not confirm delivery. |
-| LoRaWAN Monitor | Cycles one channel and data rate at a time. Lock the current tuple, browse History and tap Filter to match a displayed DevEUI or DevAddr. A join request can be seen before activation. No keys, MIC verification, payload decryption or device identity inference. |
-| Freq Scanner | Setup cycles through start, end, step and dwell. Use + and − then Back. White marks show peak hold, yellow shows energy over the last sweep median by more than 10 dB. Lock holds the current frequency. |
-| Signal Meter | Tune by 1 MHz or 100 kHz, cycle bandwidth and read instantaneous RSSI, running extrema and mean. Retuning resets the trace. SNR appears only after a matching LoRa packet. |
-| Field Testing | Provision your own OTAA settings via RUI3 first. Select the corresponding US915 bank, tap Join, wait for success, then Start. This sends location with a valid fix. Pause before CSV export. Capture USB serial at 115200 and retain only CSV rows. Export before switching radio stacks or powering off. |
-| Settings | Cycle brightness, screen timeout (0 disables), US915 sub-band and 910.525 MHz bandwidth. About shows bootloader and peripheral status. Entering USB update mode requires USB power and confirmation. Tap Reset twice to reset preferences. This retains the Mesh identity and RUI network credentials. Sleep blanks the display. Tap to wake. |
+| MeshCore | Choose a group or peer with **To**. Save up to eight peers. Set a name, open hashtag and advert range under **Profile**. Wait for GPS time or use **Set UTC**. Write messages, send adverts and browse history. Location sharing defaults off. |
+| LoRaWAN Monitor | Use **Devices** for recent IDs, **Inspect** for frame details, **Tune RX** to lock a received tuple, or **Tune** for manual channel and data rate. Supports opt-in LoRaWAN 1.0.x uplink decoding for one authorized session in RAM. A single radio misses traffic while hopping. |
+| Freq Scanner | Set range, dwell and step. Tap **Peak** or a spectrum region to lock. The waterfall shows energy. White marks indicate peak hold. |
+| Signal Meter | Change center frequency and bandwidth, hold the trace or tap the graph to reset. SNR requires a matching packet. |
+| Field Testing | Provision RUI OTAA first. Match the US915 bank, join, then start. Valid GPS coordinates are transmitted. Inspect records via **Log** and export CSV at 115200 before changing stacks or powering off. |
+| Settings | Adjust light, timeout, sub-band and mesh preset. Check **Status** for hardware and GPS. Enter USB DFU from **About**. Reset clears preferences only. |
 
 ## ChirpStack survey integration
 
@@ -38,7 +40,7 @@ scripts/verify.sh
 
 Setup downloads checksum-pinned Arduino CLI, WASI SDK and upstream sources, installs the RAK nRF52 RUI3 4.1.0 core and SparkFun GNSS 2.2.27, and applies the [documented RUI3 startup, channel mask and flash checks](docs/architecture.md#toolchain-choices) in the isolated BSP. Default tool location is `.tools/`. Set `FIELD_TOOLS` to an absolute directory to reuse a cloud cache. The Arduino CLI needs the configured HTTPS proxy where applicable.
 
-The tests build `.build/Simulator.html`, run native sanitizer tests, exercise two official MeshCore clients over a simulated link and click through the WebAssembly UI in Chromium. The build outputs a local, **unreleased** `.build/obj/Field.ino.zip`. Verification checks the official Plus factory archive, both Nordic application packages and the linked start address, then writes `.build/SHA256SUMS`. It also sends both packages through the RUI Linux host tool to simulated receivers on private pseudo-terminals. No USB device is required or selected. Never install the generated full HEX. Compare the SHA-256 of `link-check.bin` in the verification log across builds of the same revision. This file is the exact application payload checked against the ZIP. RAK's packager can generate different signatures and ZIP metadata for identical payloads. Use each archive's own checksum for transfer integrity.
+The tests build `.build/Simulator.html`, run native sanitizer tests, exercise two official MeshCore clients over a simulated link and click through the WebAssembly UI in Chromium. The build outputs a local, **unreleased** `.build/obj/Field.ino.zip`. Verification checks the official Plus factory archive, both Nordic application packages and the linked start address, then writes `.build/SHA256SUMS`. It also sends both packages through the RUI Linux host tool to simulated receivers on private pseudo-terminals. No USB device is required or selected. Verification also creates a local `.build/Install-Field.html` with the signed application and exercises Web Serial against a simulated bootloader. The CI upload contains only previews. Never install the generated full HEX. Compare the SHA-256 of `link-check.bin` in the verification log across builds of the same revision. This file is the exact application payload checked against the ZIP. RAK's packager can generate different signatures and ZIP metadata for identical payloads. Use each archive's own checksum for transfer integrity.
 
 The build uses the Git commit time in UTC for RUI's version fields. A checkout without Git metadata falls back to the modification time of `firmware/Field.ino`. To reproduce a specific build from a source archive, export `SOURCE_DATE_EPOCH` with the originating commit's Unix timestamp before running `scripts/build.sh`. Keep a separate `FIELD_TOOLS` directory per concurrent build because RUI stores the build stamp in the SDK's version source.
 

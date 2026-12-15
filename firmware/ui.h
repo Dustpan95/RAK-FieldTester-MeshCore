@@ -1,5 +1,6 @@
 #pragma once
 #include "navigation.h"
+#include "uplink.h"
 #include <stdarg.h>
 namespace field {
 // Logical 320 x 240 display. Device and browser supply only drawing and I/O.
@@ -17,7 +18,10 @@ uint32_t meshTime();
 void setMeshTime(uint32_t utc);
 bool transmit(bool advert);
 int contacts();
-const char *target();
+const char *destination(int id);
+const char *peerInfo(int id, bool reset);
+bool pinned(int id, bool toggle);
+bool profileSave(const char *name, const char *tag);
 extern State app;
 constexpr int bg = 0x09121e, card = 0x142437, white = 0xf1f6fc, muted = 0x93adc2, mint = 0x52edba,
               blue = 0x63b8ff, gold = 0xffc267, pink = 0xff7d89;
@@ -40,6 +44,13 @@ enum Action {
     Dfu,
     EnterDfu,
     EditUtc,
+    ProfileMenu,
+    Case,
+    Hold,
+    Peak,
+    Records,
+    Health,
+    Graph = 50,
     Key = 100
 };
 struct Hit {
@@ -92,8 +103,14 @@ void glyph(int x, int y, int id, int a) {
 }
 bool digits = false;
 const char *keyset() {
-    return digits ? "1234567890@#$/%&*()_+=:;,.'!?-" : "QWERTYUIOPASDFGHJKL.ZXCVBNM?!-";
+    return digits      ? "1234567890@#$/%&*()_+=:;,.'!?-"
+           : app.lower ? "qwertyuiopasdfghjkl.zxcvbnm?!-"
+                       : "QWERTYUIOPASDFGHJKL.ZXCVBNM?!-";
 }
+void notice(const char *);
+void retune();
+#include "monitor_ui.h"
+#include "chat_ui.h"
 void render() {
     auto &s = app;
     auto &r = s.radio;
@@ -146,29 +163,35 @@ void render() {
         return;
     }
     if (mode == Chat && s.panel == 1) {
-        text(8, 31, 1, muted, fmt("TO  %.26s", target()));
-        text(8, 49, 2, white, s.draft + (strlen(s.draft) > 19 ? strlen(s.draft) - 19 : 0));
+        text(8, 31, 1, muted,
+             s.editMode ? (s.editMode == 1 ? "NODE NAME" : "OPEN HASHTAG") : fmt("TO %.26s", target()));
+        text(8, 49, 2, white,
+             s.editMode ? s.edit : s.draft + (strlen(s.draft) > 15 ? strlen(s.draft) - 15 : 0));
+        button(193, 29, 54, 37, Case, s.lower ? "Aa" : "aA", blue);
         button(252, 29, 62, 37, Option, digits ? "ABC" : "123", blue);
         const char *keys = keyset();
         for (int i = 0; i < 30; i++)
             button(2 + 32 * (i % 10), 72 + 40 * (i / 10), 29, 37, Key + i, fmt("%c", keys[i]));
         button(2, 194, 64, 42, Back, "Back");
-        button(69, 194, 90, 42, More, "Space");
+        if (!s.editMode)
+            button(69, 194, 90, 42, More, "Space");
         button(162, 194, 66, 42, Less, "Del");
-        button(231, 194, 87, 42, Confirm, "Send", mint);
+        button(231, 194, 87, 42, Confirm, s.editMode ? "Save" : "Send", mint);
         return;
     }
     button(6, 28, 69, 36, Back, s.panel ? "Back" : "Home", accent);
     if (s.notice[0])
-        text(81, 42, 1, gold, s.notice);
+        text(81, 42, 1, gold,
+             (mode == Survey && !s.panel) || (mode == Settings && s.panel < 2) ? fmt("%.25s", s.notice)
+                                                                               : s.notice);
     else if (mode == Chat && s.txError)
         text(81, 42, 1, gold, s.txError);
     else if (mode == Chat)
         text(84, 40, 2, mint, fmt("%.19s", target()));
     else if (mode == Settings)
-        text(86, 40, 2, white, "FIELD   v0.1");
+        text(86, 40, 2, white, "FIELD   v0.2");
     else if (mode == Survey)
-        text(86, 40, 2, white, fmt("US915  SB%d  %ds", c.bank, c.interval));
+        text(86, 40, 2, white, fmt("SB%d  %ds", c.bank, c.interval));
     else {
         auto t = r.tune();
         text(84, 33, 2, white,
@@ -176,8 +199,26 @@ void render() {
         text(84, 52, 1, muted,
              fmt("SF%d / %d kHz   %s", t.sf, 125 << t.bw,
                  mode == Monitor ? "UPLINK"
-                 : mode == Scan  ? "ENERGY ONLY"
+                 : mode == Scan  ? "ENERGY"
                                  : "RSSI"));
+    }
+    if (mode == Chat && s.panel >= 3) {
+        chatPanel();
+        return;
+    }
+    if (mode == Settings && s.panel == 4) {
+        text(8, 76, 1, muted, hardwareStatus());
+        text(8, 97, 2, mint, s.gps.ok ? "Position fix" : "No position fix");
+        text(8, 119, 1, white,
+             s.gps.ok ? fmt("E7   %ld   %ld", (long)s.gps.lat, (long)s.gps.lon)
+                      : "Use open sky for a fix");
+        text(8, 140, 1, blue,
+             fmt("UTC source   %s", s.gpsTime    ? "GPS"
+                                    : meshTime() ? "Manual"
+                                                 : "Waiting"));
+        text(8, 159, 1, white, fmt("Mesh   910.525 MHz   SF7   %s", c.preset ? "125 kHz" : "62.5 kHz"));
+        button(6, 194, 308, 41, Option, "About & update", blue);
+        return;
     }
     if (mode == Settings && s.panel == 2) {
         text(10, 79, 2, white, "RAK10701 Plus");
@@ -201,23 +242,7 @@ void render() {
         return;
     }
     if (mode == Monitor) {
-        text(8, 74, 1, blue,
-             fmt("%lu FRAMES    SB%d   %s   %s", (unsigned long)s.packets, c.bank,
-                 r.locked ? "LOCK" : "HOP", s.filter[0] ? s.filter : "ALL"));
-        if (s.frames.count) {
-            const Frame &f = s.frames.at(s.age);
-            text(8, 93, 2, white, fmt("%s %s", f.type ? "ADDR" : "DEV", f.id));
-            text(8, 117, 1, muted,
-                 f.type ? (f.type == 4 ? "Confirmed uplink" : "Unconfirmed uplink")
-                        : fmt("JoinEUI  %s", f.join));
-            text(8, 137, 1, white,
-                 fmt("%lus   %lukHz   SF%d / %d   #%d", (unsigned long)f.ms / 1000,
-                     (unsigned long)f.khz, f.sf, f.bw, s.age + 1));
-            text(8, 159, 2, strength(f.rssi), fmt("%d dBm   %d dB", f.rssi, f.snr));
-        } else
-            text(8, 112, 2, muted, "Listening...");
-        row(Left, "History", Middle, r.locked ? "Resume" : "Lock", Right,
-            s.filter[0] ? "Clear" : "Filter");
+        monitorScreen();
     } else if (mode == Scan && !s.panel) {
         int n = r.bins();
         for (int i = 0; i < n; i++)
@@ -237,9 +262,15 @@ void render() {
                         : db > v.floor + 6 ? blue
                                            : card);
             }
+        for (int i = 0; i < 10; i++)
+            hit(10 + i * 30, 70, 30, 97, Graph + i);
+        int peak = v.strongest(n);
         text(10, 176, 1, white,
-             fmt("%d.%d    FLOOR %d   PEAK %d    %d.%d", c.low / 10, c.low % 10, v.floor, v.hi,
-                 c.high / 10, c.high % 10));
+             peak < 0 ? "Scanning for energy"
+                      : fmt("Floor %d   Peak %d dBm   %d.%d MHz", v.floor, v.peak[peak],
+                            (c.low + peak * c.step) / 10, (c.low + peak * c.step) % 10));
+        if (!s.notice[0])
+            button(234, 28, 80, 36, Peak, "Peak", gold);
         row(Left, "Setup", Middle, r.locked ? "Sweep" : "Lock", Right, "Reset");
     } else if (mode == Scan) {
         const char *fields[] = {"Start / MHz", "End / MHz", "Step / kHz", "Dwell / ms"};
@@ -250,11 +281,15 @@ void render() {
         row(Less, "-", More, "Next", Plus, "+");
     } else if (mode == Meter) {
         text(8, 72, 4, strength(v.last), v.n ? fmt("%d", v.last) : "--");
-        text(115, 86, 2, muted, "dBm");
+        text(131, 86, 2, muted, "dBm");
         if (s.packetSnr)
-            text(115, 72, 1, blue, fmt("SNR %d", s.snr));
+            text(131, 72, 1, blue, fmt("SNR %d", s.snr));
         button(200, 69, 50, 37, Less, "-");
         button(258, 69, 54, 37, Plus, "+");
+        button(234, 28, 80, 36, Hold, s.hold ? "Live" : "Hold", s.hold ? gold : blue);
+        hit(6, 123, 308, 50, Extra);
+        text(9, 139, 1, muted, "Tap to");
+        text(9, 151, 1, muted, "reset");
         box(10, 111, 300, 10, card);
         box(10, 111, height(v.last, 300), 10, strength(v.last));
         for (int i = 0; i < v.trace.count; i++) {
@@ -265,6 +300,26 @@ void render() {
             text(8, 177, 1, white, fmt("MIN %d    AVG %d    PEAK %d", v.lo, int(v.sum / v.n), v.hi));
         row(Left, "-1 MHz", Middle, "BW", Right, "+1 MHz");
     } else if (mode == Survey) {
+        if (s.panel == 1) {
+            if (s.log.count) {
+                const Point &p = s.log.at(s.cursor);
+                text(8, 75, 2, white,
+                     fmt("TX %lu   %s", (unsigned long)p.seq, p.ack ? "ACK" : "No ACK"));
+                text(8, 101, 1, muted,
+                     fmt("Record %d / %d    Uptime %lu s", s.cursor + 1, s.log.count,
+                         (unsigned long)p.ms / 1000));
+                text(8, 123, 1, p.pos.ok ? mint : gold,
+                     p.pos.ok ? fmt("GPS E7  %ld   %ld", (long)p.pos.lat, (long)p.pos.lon)
+                              : "No GPS fix");
+                text(8, 147, 1, blue,
+                     p.received ? fmt("Downlink  %d dBm  SNR %d dB", p.rssi, p.snr)
+                                : "No downlink sample");
+            } else
+                text(8, 107, 2, muted, "No records yet");
+            row(Prev, "Older", Next, "Newer", Confirm, "Latest");
+            return;
+        }
+        button(237, 28, 77, 36, Records, "Log", blue);
         text(9, 77, 1, muted, "UPLINKS          DOWNLINKS         FAILED");
         text(8, 93, 3, mint, fmt("%lu", (unsigned long)s.sent));
         text(112, 93, 3, blue, fmt("%lu", (unsigned long)s.down));
@@ -279,8 +334,9 @@ void render() {
              s.down ? fmt("LAST DOWNLINK   %d dBm    %d dB", s.rssi, s.snr) : "No downlink samples");
         row(Left, "Interval", Middle, "CSV", Right, s.running ? "Pause" : s.joined ? "Start" : "Join");
     } else if (mode == Chat) {
-        button(6, 71, 147, 36, More, "To / next", blue);
-        button(160, 71, 154, 36, Extra, s.sharing ? "GPS shared" : "GPS private",
+        button(6, 71, 97, 36, More, "To", blue);
+        button(109, 71, 100, 36, ProfileMenu, "Profile", blue);
+        button(215, 71, 99, 36, Extra, s.sharing ? "GPS shared" : "GPS private",
                s.sharing ? gold : mint);
         if (s.messages.count) {
             const char *m = s.messages.at(s.age).s;
@@ -293,8 +349,9 @@ void render() {
         button(195, 156, 119, 35, EditUtc,
                t ? fmt("%02u:%02u UTC", unsigned(t / 3600 % 24), unsigned(t / 60 % 60)) : "Set UTC",
                s.gpsTime ? mint : gold);
-        row(Left, "History", Middle, "Advert", Right, "Write");
+        row(Left, "History", Middle, s.localAdvert ? "Local" : "Advert", Right, "Write");
     } else if (mode == Settings) {
+        button(235, 28, 79, 36, Health, "Status", blue);
         button(6, 71, 151, 51, Left, fmt("Light %d", c.light));
         button(163, 71, 151, 51, Middle, fmt("Sleep %dm", c.sleep));
         button(6, 129, 151, 52, Right, fmt("US915 SB%d", c.bank));
@@ -328,6 +385,9 @@ void tap(int x, int y) {
     notice("");
     s.txError = nullptr;
     if (id == Back && s.panel) {
+        if (r.mode == Monitor)
+            inspector.close();
+        s.editMode = 0;
         s.panel = 0;
         if (r.mode == Scan)
             save();
@@ -335,6 +395,9 @@ void tap(int x, int y) {
     }
     if (id <= 6 || id == Back) {
         if (change(id == Back ? Home : Mode(id))) {
+            inspector.close();
+            inspector.session.clear();
+            s.hold = false;
             s.age = s.panel = 0;
             clearLevels();
             s.running = false;
@@ -343,6 +406,10 @@ void tap(int x, int y) {
         return;
     }
     if (r.mode == Settings) {
+        if (id == Health) {
+            s.panel = 4;
+            return;
+        }
         if (id == Option) {
             s.panel = 2;
             return;
@@ -366,6 +433,7 @@ void tap(int x, int y) {
                 return;
             }
             c = Config();
+            s.joined = false;
             notice("Preferences reset");
         }
         s.panel = 0;
@@ -384,19 +452,20 @@ void tap(int x, int y) {
         if (id != Extra)
             save();
     } else if (r.mode == Monitor) {
-        if (id == Middle)
-            r.locked = !r.locked;
-        if (id == Left && s.frames.count)
-            s.age = (s.age + 1) % s.frames.count;
-        if (id == Right && s.frames.count) {
-            if (*s.filter)
-                s.filter[0] = 0;
-            else
-                strcpy(s.filter, s.frames.at(s.age).id);
-            s.frames.count = s.age = 0;
-        } else if (id == Right)
-            s.filter[0] = 0;
+        monitorTap(id);
     } else if (r.mode == Scan) {
+        if (id == Peak || (id >= Graph && id < Graph + 10)) {
+            int slot =
+                id == Peak ? s.levels.strongest(r.bins()) : ((id - Graph) * 2 + 1) * r.bins() / 20;
+            if (slot < 0) {
+                notice("No samples yet");
+                return;
+            }
+            r.bin = slot;
+            r.locked = true;
+            retune();
+            return;
+        }
         if (id == Left)
             s.panel = 1;
         if (id == Middle)
@@ -423,6 +492,17 @@ void tap(int x, int y) {
             }
         }
     } else if (r.mode == Meter) {
+        if (id == Hold) {
+            s.hold = !s.hold;
+            return;
+        }
+        if (id == Extra) {
+            clearLevels();
+            s.hold = false;
+            s.packetSnr = false;
+            return;
+        }
+        s.hold = false;
         if (id == Middle)
             c.bw = (c.bw + 1) % 3;
         int f = c.meter + (id == Left ? -10 : id == Right ? 10 : id == Plus ? 1 : id == Less ? -1 : 0);
@@ -432,6 +512,18 @@ void tap(int x, int y) {
         clearLevels();
         save();
     } else if (r.mode == Survey) {
+        if (id == Records) {
+            s.cursor = 0;
+            s.panel = 1;
+            return;
+        }
+        if (s.panel == 1) {
+            if (id == Confirm)
+                s.cursor = 0;
+            else if (s.log.count)
+                s.cursor = (s.cursor + s.log.count + (id == Prev ? 1 : -1)) % s.log.count;
+            return;
+        }
         if (id == Left) {
             c.interval = c.interval >= 600 ? 30 : c.interval + 30;
             save();
@@ -441,6 +533,8 @@ void tap(int x, int y) {
         if (id == Right)
             survey();
     } else if (r.mode == Chat) {
+        if (chatTap(id))
+            return;
         if (id == EditUtc) {
             if (s.gpsTime)
                 notice("Clock synced by GPS");
@@ -477,9 +571,7 @@ void tap(int x, int y) {
             s.sharing = !s.sharing;
         if (id == Option)
             digits = !digits;
-        if (id == More && !s.panel)
-            s.recipient = (s.recipient + 1) % (contacts() + 2);
-        else if ((id >= Key || id == More) && n < 64) {
+        if ((id >= Key || id == More) && n < 64) {
             s.draft[n] = id == More ? ' ' : keyset()[id - Key];
             s.draft[n + 1] = 0;
         }
@@ -495,7 +587,8 @@ void tap(int x, int y) {
                 return;
             s.panel = s.age = 0;
             if (transmit(adv)) {
-                s.message("Queued", adv ? "Advertisement" : s.draft);
+                s.message("Queued", adv ? "Advertisement" : s.draft, adv ? "Advert" : target(),
+                          meshTime());
                 if (!adv)
                     s.draft[0] = 0;
             }

@@ -42,6 +42,10 @@ struct Frame {
     int rssi, snr, sf, bw;
     char id[17], join[17];
     uint8_t type;
+    uint8_t length = 0, start = 0, size = 0, raw[255]{};
+    int port = -1;
+    uint16_t counter = 0;
+    int slot = 0;
 };
 inline void reverseHex(char *out, const uint8_t *p, int n) {
     const char *hex = "0123456789ABCDEF";
@@ -52,7 +56,7 @@ inline void reverseHex(char *out, const uint8_t *p, int n) {
     }
     *out = 0;
 }
-// Metadata only. No MIC or identity validation, no application payload retained.
+// Parsing exposes unauthenticated metadata. Decryption is separate and opt-in.
 inline bool parse(Frame &f, const uint8_t *p, size_t n) {
     if (!p || !n || n > 255 || (p[0] & 31))
         return false;
@@ -66,6 +70,13 @@ inline bool parse(Frame &f, const uint8_t *p, size_t n) {
     if ((type == 2 || type == 4) && n >= 12 && n >= size_t(12 + (p[5] & 15))) {
         f.type = type;
         f.join[0] = 0;
+        f.counter = p[6] | (p[7] << 8);
+        f.length = n;
+        memcpy(f.raw, p, n);
+        int offset = 8 + (p[5] & 15);
+        f.port = offset < int(n) - 4 ? p[offset] : -1;
+        f.start = offset + 1;
+        f.size = f.port < 0 ? 0 : n - f.start - 4;
         reverseHex(f.id, p + 1, 4);
         return true;
     }
@@ -81,6 +92,7 @@ struct RadioManager {
     uint32_t due = 0;
     int bin = 0;
     bool locked = false, fault = false;
+    int dwellMs = 1800;
     int bins() const { return 1 + (cfg.high - cfg.low) / cfg.step; }
     int slots() const { return mode == Scan ? bins() : mode == Monitor ? 33 : 1; }
     Tune tune() const {
@@ -102,7 +114,7 @@ struct RadioManager {
         due = now;
     }
     void schedule(uint32_t now) {
-        due = now + (fault ? 1500 : mode == Monitor ? 1800 : mode == Scan ? cfg.dwell : 120);
+        due = now + (fault ? 1500 : mode == Monitor ? dwellMs : mode == Scan ? cfg.dwell : 120);
     }
     bool ready(uint32_t now) const { return int32_t(now - due) >= 0; }
 };
@@ -113,6 +125,13 @@ struct Levels {
     Ring<int8_t, 120> trace;
     int8_t live[261]{}, peak[261]{}, water[8][100]{};
     int floor = -115;
+    int strongest(int bins) const {
+        int best = -1;
+        for (int i = 0; i < bins; i++)
+            if (peak[i] && (best < 0 || peak[i] > peak[best]))
+                best = i;
+        return best;
+    }
     void sample(int db, int bin) {
         if (db > 0 || db < -150 || bin < 0 || bin >= 261)
             return;
@@ -164,17 +183,26 @@ inline void payload(uint8_t *p, uint16_t seq, Fix f) {
 }
 struct Line {
     char s[96];
+    char room[32];
+    int rssi, snr;
+    uint32_t utc;
 };
 constexpr char needUtc[] = "Wait for GPS or tap Set UTC";
 struct State {
     RadioManager radio;
     Levels levels;
     Ring<Frame, 32> frames;
-    Ring<Line, 16> messages;
+    Ring<Line, 32> messages;
     Ring<Point, 128> log;
     Fix gps;
     uint32_t acks = 0, packets = 0, sent = 0, down = 0, failed = 0, nextTx = 0;
-    bool packetSnr = false;
+    bool packetSnr = false, hold = false, localAdvert = false;
+    int cursor = 0;
+    uint32_t joins = 0;
+    uint32_t lastSignal = 0;
+    char node[16] = "Field", hashtag[16] = "#field", edit[16]{};
+    int editMode = 0;
+    bool lower = false;
     int battery = -1, rssi = 0, snr = 0, recipient = 0, age = 0;
     bool sharing = false, running = false, joined = false, asleep = false;
     char filter[17]{}, draft[65]{}, notice[40]{};
@@ -191,19 +219,48 @@ struct State {
         if (txError == needUtc)
             txError = nullptr;
     }
-    void message(const char *who, const char *body) {
+    void message(const char *who, const char *body, const char *room = "", uint32_t utc = 0,
+                 bool rx = false) {
         Line l{};
         snprintf(l.s, sizeof l.s, "%.20s > %.70s", who, body);
+        snprintf(l.room, sizeof l.room, "%.31s", room);
+        l.utc = utc;
+        if (rx) {
+            l.rssi = rssi;
+            l.snr = snr;
+        }
         messages.push(l);
+        if (radio.mode == Chat && age && age + 1 < messages.count)
+            ++age;
+    }
+    void filterTo(const char *id) {
+        snprintf(filter, sizeof filter, "%.16s", id);
+        age = 0;
+        int kept = 0;
+        for (int i = 0; i < frames.count; i++) {
+            const Frame &f = frames.at(i);
+            if (!strcmp(filter, f.id)) {
+                frames.items[(frames.head + 31 - kept) % 32] = f;
+                kept++;
+            }
+        }
+        frames.count = kept;
     }
     void monitor(const uint8_t *bytes, int n, uint32_t now, int db, int ratio) {
         Tune t = radio.tune();
         Frame f{now, t.khz, db, ratio, t.sf, 125 << t.bw, {}, {}, 0};
         if (!parse(f, bytes, n))
             return;
+        f.slot = radio.bin;
+        f.length = n;
         ++packets;
-        if (!filter[0] || !strcmp(f.id, filter))
+        if (!f.type)
+            ++joins;
+        if (!filter[0] || !strcmp(f.id, filter)) {
             frames.push(f);
+            if (age && age + 1 < frames.count)
+                ++age;
+        }
     }
 };
 } // namespace field

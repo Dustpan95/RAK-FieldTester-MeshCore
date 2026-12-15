@@ -1,4 +1,13 @@
-# v0.1 engineering snapshot
+# Field 0.2 engineering build
+
+See the [operating guide](field-guide.md) for each screen, privacy boundaries and the offline Chrome and Edge installer. The update targets existing Field installations on Plus VC. No public firmware binary is posted. The new application and browser transfer have not been tested on physical hardware.
+
+- Verified using independent synthetic LoRaWAN 1.0.x vectors with 240 payload sizes, including modified MIC rejection and explicit counter upper bits.
+- Paired the official MeshCore implementation in memory for named advertisements, zero-hop discovery, group and direct exchange, acknowledgement and saved peer restoration.
+- Exercised touchscreen workflows in Chromium. Tested generated Web Serial transfers against a synthetic Nordic receiver with resume, disconnect, corruption, cancellation, wrong port and rejection cases. The installer embeds the verified init packet and application only.
+- Still needed on hardware are physical DFU port identification and timing, screen checks, receiver sensitivity, GNSS synchronization, on-air packet comparison, and measured memory and power use.
+
+## Historical v0.1 engineering snapshot
 
 **No installation approval.** The application-only build was linked in Linux for RUI3 4.1.0 with US915 support. The development run reported 418,200 bytes of program storage and 132,824 bytes of static RAM after path normalization. This does not measure stack high-water or heap availability on a device. Use scripts/verify.sh after each build to record actual hashes. The simulator and read-only bootloader checker are the only browser downloads.
 

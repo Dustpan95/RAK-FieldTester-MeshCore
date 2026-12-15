@@ -23,15 +23,17 @@ struct {
 struct {
     struct {
         struct {
-            uint8_t page[4096]{};
+            uint8_t page[4096]{}, profile[4096]{};
             bool get(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 && (n == 100 || n == sizeof page));
-                memcpy(p, page, n);
+                assert(addr == 0x11000 || addr == 0x12000);
+                assert(n <= int(sizeof page));
+                memcpy(p, addr == 0x11000 ? page : profile, n);
                 return true;
             }
             bool set(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 && (n == 100 || n == sizeof page));
-                memcpy(page, p, n);
+                assert(addr == 0x11000 || addr == 0x12000);
+                assert(n <= int(sizeof page));
+                memcpy(addr == 0x11000 ? page : profile, p, n);
                 return true;
             }
         } flash;
@@ -124,5 +126,29 @@ int main() {
         assert(strstr(b.app.messages.at(0).s, a.app.draft));
     }
     assert(!a.chat.pending && strstr(a.app.messages.at(0).s, "Acknowledged"));
+    memset(api.system.flash.profile, 255, 4096);
+    assert(!a.chat.pinned(2) && a.chat.pinned(2, true) && a.chat.pinned(2));
+    memcpy(&restored.chat.profile, api.system.flash.profile, sizeof(field::Profile));
+    assert(restored.chat.profile.valid());
+    restored.chat.restorePeers();
+    assert(restored.chat.getContactByIdx(MAX_ANON_CONTACTS, info));
+    assert(info.id.matches(b.chat.self_id) && !info.gps_lat && !info.gps_lon);
+    assert(a.chat.pinned(2, true) && !a.chat.pinned(2));
+    field::Profile next{};
+    strcpy(next.tag, "#ridge");
+    strcpy(next.name, "Rover");
+    assert(a.chat.saveProfile(next));
+    strcpy(b.app.hashtag, "#ridge");
+    assert(b.chat.updateTag());
+    a.app.localAdvert = true;
+    assert(a.chat.send(true));
+    exchange();
+    assert(b.chat.getContactByIdx(MAX_ANON_CONTACTS, info) && !strcmp(info.name, "Rover"));
+    a.app.recipient = 1;
+    strcpy(a.app.draft, "custom group");
+    assert(a.chat.send(false));
+    exchange();
+    assert(strstr(b.app.messages.at(0).s, "#ridge > Rover: custom group"));
+    puts("Saved public peer, zero-hop advert, node name and custom hashtag passed");
     puts("MeshCore discovery, location opt-in, two groups, direct message and ACK passed");
 }

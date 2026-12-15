@@ -18,6 +18,8 @@ g++ -std=c++14 -Wall -Wextra -Werror -Ifirmware tests/survey.cpp -o .build/surve
 node tests/chirpstack.js
 C="$TOOLS/crypto/libraries/Crypto"
 M="$TOOLS/mesh/src"
+g++ -std=c++14 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware -I"$C" tests/uplink.cpp "$C"/{AES128,AESCommon,BlockCipher,Crypto,OMAC,GF128}.cpp -o .build/uplink
+python3 tests/uplink.py | .build/uplink
 g++ -std=c++14 -I"$C" -I"$M" tests/mesh.cpp "$M/Packet.cpp" "$C"/{SHA256,Hash,Crypto}.cpp -o .build/mesh-test
 .build/mesh-test
 scripts/chat-test.sh

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Field · USB update</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#0b1420;color:#edf4fb;font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:5vh auto;padding:24px}header,aside{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small,aside{font:600 13px monospace;letter-spacing:.07em;color:#68eac0}h1{font-size:clamp(32px,5vw,46px);letter-spacing:-.04em;line-height:1.15;margin:20px 0 10px}
+p,li{color:#b9cadd}b{color:#fff}li{padding:5px 0 5px 6px}li::marker{color:#68eac0;font-weight:bold}ol{padding-left:22px}
+section{background:#142438;border:1px solid #2c4359;padding:22px;border-radius:16px;margin-top:23px}
+label{display:flex;gap:12px;align-items:start}input{accent-color:#68eac0;min-width:20px;height:20px}
+button{border:0;border-radius:9px;background:#68eac0;color:#081824;font:bold 17px system-ui;padding:14px;width:100%;cursor:pointer;margin-top:18px}
+button:disabled{opacity:.45;cursor:default}progress{width:100%;height:12px;accent-color:#68eac0;margin:20px 0 5px}
+output{display:block;font-size:15px;color:#b6e1ff}#warning{color:#ffce87;font-size:14px}details{font-size:14px;margin-top:21px;color:#9cb4ce;overflow-wrap:anywhere}summary{cursor:pointer}
+</style></head>
+<body><main>
+<header><small>FIELD &nbsp; / &nbsp; US915</small><small>OFFLINE &nbsp; · &nbsp; @@REV@@</small></header>
+<h1>Update your field tester</h1>
+<p>RAK10701 Plus VC &nbsp;·&nbsp; RUI3 4.1.0 &nbsp;·&nbsp; Application only</p>
+<ol>
+<li>Connect a charged tester using a USB data cable. Close serial apps and unplug other Nordic boards. Save any logs first.</li>
+<li>Check the box below. On the tester open <b>Settings → About → USB firmware update → Restart in DFU</b>.</li>
+<li>Click <b>Choose DFU port &amp; install</b> and select the tester’s Nordic USB port. Installation starts immediately after selection. Keep the cable connected through reboot.</li>
+</ol>
+<p id="warning">Experimental build. A failed update could require hardware recovery. The USB port identifies the bootloader family only. If the tester leaves DFU before selection, repeat step 2.</p>
+<section>
+<label><input type="checkbox" id="confirm" disabled><span>This is my Plus VC running Field with RUI_BOOT_0.7_nRF52840. I want to install this update.</span></label>
+<button id="install" disabled>Choose DFU port &amp; install</button>
+<progress id="progress" max="100" value="0"></progress>
+<aside><output id="status" role="status">Checking application integrity…</output><span id="pct">0%</span></aside>
+</section>
+<details><summary>Package &amp; recovery</summary>
+<p>Field 0.2 · @@SIZE@@ bytes · Application SHA-256</p><code>@@APPHASH@@</code>
+<p>The bootloader and SoftDevice stay in place. No files or keys are uploaded. If interrupted, check whether the tester restarted before retrying the same image. Keep the previous kit for manual USB recovery. Never substitute a full HEX.</p>
+</details>
+</main><script>
+@@SERIAL@@
+const el=id=>document.getElementById(id), box=el('confirm'), install=el('install'), statusLine=el('status');
+const unpack=s=>Uint8Array.from(atob(s),v=>v.charCodeAt(0));
+const init=unpack('@@INIT@@'), app=unpack('@@APP@@');
+let ready=false,busy=false;
+async function digest(data){
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');
+}
+async function prepare(){
+    requireDfu(await digest(init)==='@@INITHASH@@' && await digest(app)==='@@APPHASH@@','Package damaged. Download the original kit again.');
+    requireDfu(navigator.serial && window.isSecureContext,'Open this file in desktop Chrome or Edge with Web Serial enabled.');
+    ready=true;box.disabled=false;
+    statusLine.textContent='Package checked. Waiting for confirmation.';
+}
+function progress(bytes){
+    const n=Math.floor(bytes*100/app.length);
+    el('progress').value=n;el('pct').textContent=n+'%';
+    statusLine.textContent='Installing application…';
+}
+box.onchange=()=>{install.disabled=busy||!ready||!box.checked};
+window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=''}});
+install.onclick=async()=>{
+    if(busy||!ready||!box.checked)return;
+    busy=true;install.disabled=box.disabled=true;
+    let port,reader,writer,opened=false;
+    try{
+        progress(0);
+        statusLine.textContent='Select the Nordic USB DFU port.';
+        port=await navigator.serial.requestPort({filters:[{usbVendorId:0x1915,usbProductId:0x521f}]});
+        const info=port.getInfo();
+        requireDfu(info.usbVendorId===0x1915 && info.usbProductId===0x521f,'Wrong port. No data sent.');
+        await port.open({baudRate:115200,flowControl:'none'});
+        opened=true;
+        await port.setSignals({dataTerminalReady:true});
+        reader=port.readable.getReader();writer=port.writable.getWriter();
+        statusLine.textContent='Checking bootloader…';
+        await new Nordic(reader,writer,progress).transfer(init,app);
+        statusLine.textContent='Transfer accepted. Check for the Field home screen after reboot.';
+    }catch(e){
+        statusLine.textContent=e.name==='NotFoundError'?'Selection canceled. No transfer.':'Update unconfirmed. '+e.message;
+    }finally{
+        if(reader){try{await limit(reader.cancel(),1500)}catch{}try{reader.releaseLock()}catch{}}
+        if(writer){try{writer.releaseLock()}catch{}}
+        if(opened){try{await limit(port.close(),1500)}catch{}}
+        busy=false;box.checked=false;box.disabled=false;
+    }
+};
+prepare().catch(e=>statusLine.textContent=e.message);
+</script></body></html>

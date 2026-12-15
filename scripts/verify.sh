@@ -31,5 +31,7 @@ awk '$2==".text" && $4=="00027000" && $5=="00027000" {ok=1} END {exit !ok}' .bui
 (cd .build && sha256sum link-check.bin obj/Field.ino.zip RAK10701-PlusV1.0.1.ino.zip Simulator.html > SHA256SUMS && sha256sum -c SHA256SUMS)
 # Only print digests. Neither application nor ZIP is uploaded by CI.
 cat .build/SHA256SUMS
+python3 scripts/installer.py
+python3 tests/installer.py
 # Exercise the pinned RUI uploader transport against isolated pseudo-terminals.
 python3 tests/dfu_serial.py "$ARDUINO_DIRECTORIES_DATA/packages/rak_rui/tools/pc-nrfutil/v6.1.7/nrfutil" "$image" "$stock"

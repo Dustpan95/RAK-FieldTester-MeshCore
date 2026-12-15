@@ -27,6 +27,9 @@ void box(int x, int y, int w, int h, int rgb, int radius) {
 void text(int x, int y, int size, int rgb, const char *s) {
     label(x, y, size, rgb, s);
 }
+void retune() {
+    app.radio.schedule(now);
+}
 bool change(Mode m) {
     app.radio.enter(m, now);
     app.radio.schedule(now);
@@ -39,11 +42,30 @@ void save() {
 int contacts() {
     return 2;
 }
-const char *target() {
-    return app.recipient == 0   ? "# Public"
-           : app.recipient == 1 ? "#field"
-           : app.recipient == 2 ? "Hilltop"
-                                : "Base";
+const char *peerInfo(int id, bool reset) {
+    return id < 2  ? "EE015AE00019  My public key"
+           : reset ? "Path cleared"
+                   : "A0310EE7C009  Learned route";
+}
+bool pinned(int id, bool toggle) {
+    static bool saved[4]{};
+    if (id < 2 || id >= 4)
+        return false;
+    if (toggle) {
+        saved[id] = !saved[id];
+        return true;
+    }
+    return saved[id];
+}
+bool profileSave(const char *name, const char *tag) {
+    if (name != app.node)
+        strcpy(app.node, name);
+    if (tag != app.hashtag)
+        strcpy(app.hashtag, tag);
+    return true;
+}
+const char *destination(int id) {
+    return id == 0 ? "Public" : id == 1 ? app.hashtag : id == 2 ? "Hilltop" : "Base";
 }
 uint32_t epoch = 0, clockStart = 0;
 uint32_t meshTime() {
@@ -92,6 +114,9 @@ void simulate() {
         if (s.packets % 2) {
             p[0] = 0x40;
             p[5] = 0;
+            p[8] = 10;
+            p[6] = s.packets;
+            p[7] = 0;
         }
         s.monitor(p, sizeof p, now, -95 + noise(), 5);
     }
@@ -105,9 +130,11 @@ void simulate() {
             s.rssi = -93 + noise();
             s.snr = 7;
         }
-        s.log.push({now, s.sent, s.gps, rx ? s.rssi : 0, rx ? s.snr : 0, rx});
+        s.log.push({now, s.sent, s.gps, rx ? s.rssi : 0, rx ? s.snr : 0, rx, rx});
     }
     if (r.mode < Monitor || r.mode > Meter || !r.ready(now))
+        return;
+    if (r.mode == Meter && s.hold)
         return;
     if (r.mode != Monitor) {
         int k = t.khz, db = -122 + noise();

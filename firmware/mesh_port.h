@@ -70,6 +70,7 @@ struct Link : mesh::Radio {
 struct Messenger : BaseChatMesh {
     State &s;
     Clock &clock;
+    Profile profile;
     ChannelDetails *group = nullptr;
     ContactInfo dest{};
     uint32_t ack = 0;
@@ -98,33 +99,87 @@ struct Messenger : BaseChatMesh {
                 return false;
         }
         BaseChatMesh::begin();
+        restorePeers();
         // MeshCore's published, non-confidential Public channel parameter.
         group = addChannel("Public", "izOH6cXN6mrJ5e26oRXNcg==");
-        ChannelDetails other{};
-        strcpy(other.name, "#field");
-        mesh::Utils::sha256(other.channel.secret, 16, (const uint8_t *)other.name, 6);
-        active = group && setChannel(1, other);
+        active = group && updateTag();
         return active;
+    }
+    void restorePeers() {
+        for (const auto &item : profile.peers) {
+            if (!item.type || lookupContactByPubKey(item.key, 32))
+                continue;
+            ContactInfo c{};
+            memcpy(c.id.pub_key, item.key, 32);
+            memcpy(c.name, item.name, sizeof c.name);
+            c.type = item.type;
+            c.flags = 1;
+            c.out_path_len = OUT_PATH_UNKNOWN;
+            addContact(c);
+        }
+    }
+    bool saveProfile(Profile &next) {
+        next.check = crc(&next, offsetof(Profile, check));
+        if (!writePage(api.system.flash, profileOffset, (uint8_t *)&next, sizeof next))
+            return false;
+        profile = next;
+        strcpy(s.node, profile.name);
+        strcpy(s.hashtag, profile.tag);
+        return updateTag();
+    }
+    bool pinned(int recipient, bool toggle = false) {
+        static ContactInfo c;
+        if (recipient < 2 || !getContactByIdx(MAX_ANON_CONTACTS + recipient - 2, c))
+            return false;
+        int index = profile.find(c.id.pub_key);
+        if (!toggle)
+            return index >= 0;
+        static Profile next;
+        next = profile;
+        if (index >= 0)
+            next.peers[index] = SavedPeer{};
+        else {
+            int slot = 0;
+            while (slot < 8 && next.peers[slot].type)
+                slot++;
+            if (slot == 8 || !c.type)
+                return false;
+            auto &item = next.peers[slot];
+            memcpy(item.key, c.id.pub_key, 32);
+            item.type = c.type;
+            memcpy(item.name, c.name, 31);
+        }
+        return saveProfile(next);
+    }
+    bool updateTag() {
+        ChannelDetails other{};
+        strcpy(other.name, s.hashtag);
+        mesh::Utils::sha256(other.channel.secret, 16, (const uint8_t *)other.name, strlen(other.name));
+        return setChannel(1, other);
     }
     bool allowPacketForward(const mesh::Packet *) override { return false; }
     void onDiscoveredContact(ContactInfo &c, bool fresh, uint8_t, const uint8_t *) override {
         if (fresh)
-            s.message("Found", c.name);
+            s.message("Found", c.name, c.name, clock.getCurrentTime(), true);
+    }
+    void onContactsFull() override {
+        s.message("System", "Contact list full / restart to keep only saved peers");
     }
     void onContactPathUpdated(const ContactInfo &) override {}
     ContactInfo *processAck(const uint8_t *data) override {
         if (!pending || memcmp(data, &ack, 4))
             return nullptr;
         pending = false;
-        s.message("System", "Acknowledged");
+        s.message("System", "Acknowledged", dest.name, clock.getCurrentTime());
         return &dest;
     }
-    void onMessageRecv(const ContactInfo &c, mesh::Packet *, uint32_t, const char *txt) override {
-        s.message(c.name, txt);
+    void onMessageRecv(const ContactInfo &c, mesh::Packet *, uint32_t stamp, const char *txt) override {
+        s.message(c.name, txt, c.name, stamp, true);
     }
-    void onChannelMessageRecv(const mesh::GroupChannel &ch, mesh::Packet *, uint32_t,
+    void onChannelMessageRecv(const mesh::GroupChannel &ch, mesh::Packet *, uint32_t stamp,
                               const char *txt) override {
-        s.message(findChannelIdx(ch) == 1 ? "#field" : "Public", txt);
+        const char *channel = findChannelIdx(ch) == 1 ? s.hashtag : "Public";
+        s.message(channel, txt, channel, stamp, true);
     }
     void onCommandDataRecv(const ContactInfo &, mesh::Packet *, uint32_t, const char *) override {}
     void onCLICommandRecv(const ContactInfo &, mesh::Packet *, uint32_t, const char *,
@@ -144,7 +199,7 @@ struct Messenger : BaseChatMesh {
     }
     void onSendTimeout() override {
         pending = false;
-        s.message("System", "No acknowledgement");
+        s.message("System", "No acknowledgement", dest.name, clock.getCurrentTime());
     }
     bool send(bool advert) {
         s.txError = nullptr;
@@ -155,18 +210,21 @@ struct Messenger : BaseChatMesh {
         if (!clock.epoch)
             return s.reject(needUtc);
         if (advert) {
-            auto p = s.sharing && s.gps.ok ? createSelfAdvert("Field", s.gps.lat / 1e7, s.gps.lon / 1e7)
-                                           : createSelfAdvert("Field");
+            auto p = s.sharing && s.gps.ok ? createSelfAdvert(s.node, s.gps.lat / 1e7, s.gps.lon / 1e7)
+                                           : createSelfAdvert(s.node);
             if (!p)
                 return s.reject("Advert unavailable / retry");
-            sendFlood(p);
+            if (s.localAdvert)
+                sendZeroHop(p);
+            else
+                sendFlood(p);
             return true;
         }
         if (s.recipient < 2) {
             ChannelDetails channel{};
             if (!getChannel(s.recipient, channel))
                 return s.reject("Channel unavailable / change To");
-            return sendGroupMessage(clock.getCurrentTimeUnique(), channel.channel, "Field", s.draft,
+            return sendGroupMessage(clock.getCurrentTimeUnique(), channel.channel, s.node, s.draft,
                                     strlen(s.draft)) ||
                    s.reject("Group send failed / retry");
         }

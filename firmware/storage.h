@@ -18,6 +18,32 @@ struct Record {
     }
 };
 
+constexpr uint32_t profileOffset = 0x12000;
+static_assert(profileOffset == identityOffset + pageSize && profileOffset + pageSize <= 0x20000,
+              "profile page");
+struct SavedPeer {
+    uint8_t key[32]{}, type = 0;
+    char name[32]{};
+};
+struct Profile {
+    uint32_t magic = 0x4d534831;
+    char name[16] = "Field", tag[16] = "#field";
+    SavedPeer peers[8]{};
+    int find(const uint8_t *key) const {
+        for (int i = 0; i < 8; i++)
+            if (peers[i].type && !memcmp(peers[i].key, key, 32))
+                return i;
+        return -1;
+    }
+    uint32_t check = 0;
+    bool valid() const {
+        for (const auto &peer : peers)
+            if (peer.name[31])
+                return false;
+        return magic == 0x4d534831 && name[0] && !name[15] && tag[0] == '#' && tag[1] && !tag[15] &&
+               check == crc(this, offsetof(Profile, check));
+    }
+};
 struct Keys {
     uint8_t bytes[96];
     uint32_t check;
@@ -35,9 +61,15 @@ inline bool erased(const uint8_t *p, size_t size) {
 // page off the MCU stack, and clear the scratch after reading key material.
 template <typename Flash> bool writePage(Flash &flash, uint32_t offset, uint8_t *bytes, size_t n) {
     const bool settings = offset == prefsOffset && n == sizeof(Record);
-    if (!bytes || (!settings && (offset != identityOffset || n != sizeof(Keys))))
+    const bool profile = offset == profileOffset && n == sizeof(Profile);
+    if (!bytes || (!profile && !settings && (offset != identityOffset || n != sizeof(Keys))))
         return false;
-    if (settings) {
+    if (profile) {
+        Profile next{};
+        memcpy(&next, bytes, n);
+        if (!next.valid())
+            return false;
+    } else if (settings) {
         Record next{};
         memcpy(&next, bytes, sizeof next);
         if (!next.valid())
@@ -55,6 +87,11 @@ template <typename Flash> bool writePage(Flash &flash, uint32_t offset, uint8_t 
         if (settings)
             memcpy(&current, page, sizeof current);
         ok = settings && current.valid();
+        if (profile) {
+            Profile previous{};
+            memcpy(&previous, page, n);
+            ok = previous.valid();
+        }
     }
     if (ok && memcmp(bytes, page, n) != 0) {
         ok = flash.set(offset, bytes, n) && flash.get(offset, page, sizeof page) &&

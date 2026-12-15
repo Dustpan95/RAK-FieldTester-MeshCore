@@ -24,7 +24,7 @@ cp "$TOOLS"/mesh/src/helpers/{StaticPoolPacketManager,AdvertDataHelpers,TxtDataH
 cp "$TOOLS"/mesh/lib/ed25519/*.{h,c} "$D/"
 cp "$TOOLS"/base64/src/* "$D/"
 cp -r "$TOOLS"/crypto/libraries/Crypto/utility "$D/"
-cp "$TOOLS"/crypto/libraries/Crypto/{*.h,AES128.cpp,AESCommon.cpp,BigNumberUtil.cpp,BlockCipher.cpp,Crypto.cpp,Curve25519.cpp,Ed25519.cpp,Hash.cpp,SHA256.cpp,SHA512.cpp} "$D/"
+cp "$TOOLS"/crypto/libraries/Crypto/{*.h,AES128.cpp,AESCommon.cpp,OMAC.cpp,GF128.cpp,BigNumberUtil.cpp,BlockCipher.cpp,Crypto.cpp,Curve25519.cpp,Ed25519.cpp,Hash.cpp,SHA256.cpp,SHA512.cpp} "$D/"
 cp "$TOOLS"/rak/RAK*/RAK*/Src/libraries/{_Adafruit*,_gfxfont.h,_glcdfont.c} "$D/"
 FQBN=rak_rui:nrf52:WisCoreRAK4631Board
 for region in AS923 AU915 CN470 CN779 EU433 EU868 KR920 IN865 RU864 LA915; do

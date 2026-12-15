@@ -133,13 +133,43 @@ void exportLog() {
 int contacts() {
     return chat.getNumContacts();
 }
-const char *target() {
+const char *destination(int id) {
     static ContactInfo c;
-    if (app.recipient == 1)
-        return "#field";
-    if (app.recipient > 1 && chat.getContactByIdx(MAX_ANON_CONTACTS + app.recipient - 2, c))
-        return c.name;
-    return "# Public";
+    if (id == 0)
+        return "Public";
+    if (id == 1)
+        return app.hashtag;
+    return chat.getContactByIdx(MAX_ANON_CONTACTS + id - 2, c) ? c.name : "Unknown";
+}
+const char *peerInfo(int id, bool reset) {
+    const uint8_t *key = chat.self_id.pub_key;
+    int route = -1;
+    if (id >= 2) {
+        static ContactInfo c;
+        if (!chat.getContactByIdx(MAX_ANON_CONTACTS + id - 2, c))
+            return "Unavailable";
+        ContactInfo *contact = chat.lookupContactByPubKey(c.id.pub_key, PUB_KEY_SIZE);
+        if (!contact)
+            return "Unavailable";
+        if (reset)
+            chat.resetPathTo(*contact);
+        key = contact->id.pub_key;
+        route = contact->out_path_len;
+    }
+    return fmt("%02X%02X%02X%02X%02X%02X   %s", key[0], key[1], key[2], key[3], key[4], key[5],
+               route < 0      ? "My public key"
+               : route == 255 ? "Flood"
+                              : "Learned route");
+}
+bool pinned(int id, bool toggle) {
+    return chat.pinned(id, toggle);
+}
+bool profileSave(const char *name, const char *tag) {
+    static Profile p;
+    p = chat.profile;
+    strcpy(p.name, name);
+    strcpy(p.tag, tag);
+    return chat.saveProfile(p);
 }
 uint32_t meshTime() {
     return rtc.getCurrentTime();
@@ -156,7 +186,10 @@ void received(uint8_t *p, uint16_t n, int16_t db, int8_t snr) {
     if (app.radio.mode == Monitor)
         app.monitor(p, n, millis(), db, snr);
     else if (app.radio.mode == Meter) {
+        if (app.hold)
+            return;
         app.snr = snr;
+        app.lastSignal = millis();
         app.packetSnr = true;
     } else if (app.radio.mode == Chat && !port.len) {
         memcpy(port.data, p, n);
@@ -195,6 +228,9 @@ void tuneRadio(bool init) {
     if (!r.fault)
         Radio.Rx(0);
     r.schedule(millis());
+}
+void retune() {
+    tuneRadio(false);
 }
 bool change(Mode m) {
     auto &r = app.radio;
@@ -326,8 +362,14 @@ void tickRadio(uint32_t now) {
         chat.loop();
         return;
     }
+    if (r.mode == Meter && !app.hold && now - app.lastSignal > 5000)
+        app.packetSnr = false;
     if (!r.ready(now))
         return;
+    if (r.mode == Meter && app.hold) {
+        r.schedule(now);
+        return;
+    }
     if (r.mode == Scan || r.mode == Meter)
         app.levels.sample(Radio.Rssi(MODEM_LORA), r.bin);
     if (r.mode == Meter || r.locked) {
@@ -384,6 +426,12 @@ void startPeripherals() {
     api.lorawan.registerJoinCallback(joined);
     api.lorawan.registerRecvCallback(downlink);
     api.lorawan.registerSendCallback(uplink);
+    static Profile profile{};
+    if (api.system.flash.get(profileOffset, (uint8_t *)&profile, sizeof profile) && profile.valid()) {
+        chat.profile = profile;
+        strcpy(app.node, profile.name);
+        strcpy(app.hashtag, profile.tag);
+    }
     Record rec{};
     if (api.system.flash.get(prefsOffset, (uint8_t *)&rec, sizeof rec) && rec.valid()) {
         app.radio.cfg = rec.cfg;
@@ -419,6 +467,11 @@ void pollDevice() {
         bool held = digitalRead(WB_IO5) == LOW;
         if (button && !held) {
             app.asleep = !app.asleep;
+            if (app.asleep && app.radio.mode == Monitor) {
+                inspector.close();
+                inspector.session.clear();
+                app.panel = 0;
+            }
             brightness();
             lastTouch = now;
             redraw = now;
@@ -455,6 +508,11 @@ void pollDevice() {
             }
         }
         if (app.radio.cfg.sleep && now - lastTouch >= 60000u * app.radio.cfg.sleep) {
+            if (app.radio.mode == Monitor) {
+                inspector.close();
+                inspector.session.clear();
+                app.panel = 0;
+            }
             app.asleep = true;
             brightness();
         }
