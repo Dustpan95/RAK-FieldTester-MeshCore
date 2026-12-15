@@ -78,7 +78,20 @@ For **private key export**, **import** or **MeshCore reset**, first open **MeshC
 
 Import replaces the identity and reboots. Reset generates a different MeshCore identity, restores the MeshCore profile and clears companion settings and saved peers. Both discard unsaved histories. Back up your identity and channels first. These actions do not erase LoRaWAN provisioning. Power loss during a multi-page operation can leave a partial update. Reinstalling old firmware cannot recover a replaced identity.
 
-### Network and range### Network and range
+#### First iPhone test
+
+Use a known peer and a channel you are allowed to use. Keep the antenna attached. Leave identity and channel keys unchanged during this test.
+
+1. With Bluetooth off, check the touchscreen name, radio preset, saved peers and time. Confirm the tester can exchange a message with the peer before pairing.
+2. Pair as above. Compare the app's node name, time and channel names with the tester. If prompted to configure the radio, confirm your local settings before accepting.
+3. Send a short direct message from the app. Wait for the peer's acknowledgement. Ask for a reply, then check that it appears in both the app and the tester's history.
+4. With the phone connected, send from the touchscreen. Have the peer confirm receipt. Test a group message separately. Group sends have no individual delivery acknowledgement.
+5. Use **Phone → Stop**, then **Start** and reconnect. Confirm the identity stays the same. Stop again and send from the touchscreen with the phone disconnected.
+6. After all sends finish, return Home. Check the scanner, meter, LoRaWAN monitor and settings. Save any data before switching radio stacks. Open Field Testing without joining or starting a survey unless you intend to transmit.
+
+If a step fails, record the step, iOS and MeshCore app versions, and the exact status text on the tester. Omit pairing codes, keys, device identifiers, coordinates and message contents.
+
+### Network and range
 
 **Phone → Network** works with Bluetooth off. Peers and repeaters are learned contacts, including saved entries. They may no longer be reachable. Last RX shows radio signal. Hops refer to the last received flood message. Direct totals and round-trip time cover this session.
 
