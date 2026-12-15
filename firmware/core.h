@@ -47,6 +47,7 @@ struct Frame {
     uint16_t counter = 0;
     int slot = 0;
 };
+#include "activity.h"
 inline void reverseHex(char *out, const uint8_t *p, int n) {
     const char *hex = "0123456789ABCDEF";
     while (n) {
@@ -125,6 +126,20 @@ struct Levels {
     Ring<int8_t, 120> trace;
     int8_t live[261]{}, peak[261]{}, water[8][100]{};
     int floor = -115;
+    uint16_t total[261]{}, busy[261]{};
+    int occupancy(int i) const { return total[i] ? int(100u * busy[i] / total[i]) : -1; }
+    int extreme(int bins, bool high) const {
+        int choice = -1;
+        for (int i = 0; i < bins; i++) {
+            if (!total[i])
+                continue;
+            if (choice < 0 ||
+                (high ? occupancy(i) > occupancy(choice) : occupancy(i) < occupancy(choice)) ||
+                (occupancy(i) == occupancy(choice) && total[i] > total[choice]))
+                choice = i;
+        }
+        return choice;
+    }
     int strongest(int bins) const {
         int best = -1;
         for (int i = 0; i < bins; i++)
@@ -135,6 +150,13 @@ struct Levels {
     void sample(int db, int bin) {
         if (db > 0 || db < -150 || bin < 0 || bin >= 261)
             return;
+        if (total[bin] == 65535) {
+            total[bin] /= 2;
+            busy[bin] /= 2;
+        }
+        total[bin]++;
+        if (db > -100)
+            busy[bin]++;
         last = db;
         if (db < lo)
             lo = db;
@@ -192,6 +214,8 @@ struct State {
     RadioManager radio;
     Levels levels;
     Ring<Frame, 32> frames;
+    ActivityBook book;
+    int eventAge = 0;
     Ring<Line, 32> messages;
     Ring<Point, 128> log;
     Fix gps;
@@ -207,7 +231,12 @@ struct State {
     bool sharing = false, running = false, joined = false, asleep = false;
     char filter[17]{}, draft[65]{}, notice[40]{};
     int panel = 0;
-    bool gpsTime = false;
+    bool gpsTime = false, phoneTime = false;
+    int phoneState = 0, batteryMv = 0, queuedPhone = 0;
+    char pairing[7]{};
+    uint32_t directSent = 0, directAck = 0, lastAckMs = 0, rangeSent = 0, rangeAck = 0;
+    int rangePeer = -1, lastHops = -1;
+    bool directPending = false;
     char utcInput[13]{};
     const char *txError = nullptr;
     bool reject(const char *reason) {
@@ -253,6 +282,7 @@ struct State {
             return;
         f.slot = radio.bin;
         f.length = n;
+        book.receive(f);
         ++packets;
         if (!f.type)
             ++joins;

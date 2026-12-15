@@ -50,6 +50,10 @@ enum Action {
     Peak,
     Records,
     Health,
+    Phone,
+    Diagnostic,
+    Range,
+    Occupancy,
     Graph = 50,
     Key = 100
 };
@@ -126,7 +130,7 @@ void render() {
     text(122, 8, 1, r.fault ? pink : muted,
          r.fault                            ? "RETRY"
          : mode == Survey                   ? (s.joined ? "JOINED" : "OTAA")
-         : mode == Chat                     ? "MESH"
+         : mode == Chat                     ? (s.phoneState == 4 ? "MESH+BLE" : "MESH")
          : mode == Home || mode == Settings ? "IDLE"
                                             : "RX");
     text(191, 8, 1, s.gps.ok ? mint : muted, s.gps.ok ? "GPS FIX" : "GPS --");
@@ -162,9 +166,12 @@ void render() {
         row(Less, "Del", Key, "0", Confirm, "Set");
         return;
     }
-    if (mode == Chat && s.panel == 1) {
+    if ((mode == Chat && s.panel == 1) || (mode == Monitor && s.panel == 6)) {
         text(8, 31, 1, muted,
-             s.editMode ? (s.editMode == 1 ? "NODE NAME" : "OPEN HASHTAG") : fmt("TO %.26s", target()));
+             s.editMode ? (s.editMode == 3   ? "DEVICE LABEL"
+                           : s.editMode == 1 ? "NODE NAME"
+                                             : "OPEN HASHTAG")
+                        : fmt("TO %.26s", target()));
         text(8, 49, 2, white,
              s.editMode ? s.edit : s.draft + (strlen(s.draft) > 15 ? strlen(s.draft) - 15 : 0));
         button(193, 29, 54, 37, Case, s.lower ? "Aa" : "aA", blue);
@@ -187,9 +194,11 @@ void render() {
     else if (mode == Chat && s.txError)
         text(81, 42, 1, gold, s.txError);
     else if (mode == Chat)
-        text(84, 40, 2, mint, fmt("%.19s", target()));
+        text(84, 40, 2, mint, fmt(s.panel ? "%.19s" : "%.11s", target()));
+    else if (mode == Settings && s.panel == 4)
+        text(86, 40, 2, white, "Diagnostics");
     else if (mode == Settings)
-        text(86, 40, 2, white, "FIELD   v0.2");
+        text(86, 40, 2, white, "FIELD   v0.3");
     else if (mode == Survey)
         text(86, 40, 2, white, fmt("SB%d  %ds", c.bank, c.interval));
     else {
@@ -213,9 +222,10 @@ void render() {
              s.gps.ok ? fmt("E7   %ld   %ld", (long)s.gps.lat, (long)s.gps.lon)
                       : "Use open sky for a fix");
         text(8, 140, 1, blue,
-             fmt("UTC source   %s", s.gpsTime    ? "GPS"
-                                    : meshTime() ? "Manual"
-                                                 : "Waiting"));
+             fmt("UTC source   %s", s.gpsTime     ? "GPS"
+                                    : s.phoneTime ? "Phone"
+                                    : meshTime()  ? "Manual"
+                                                  : "Waiting"));
         text(8, 159, 1, white, fmt("Mesh   910.525 MHz   SF7   %s", c.preset ? "125 kHz" : "62.5 kHz"));
         button(6, 194, 308, 41, Option, "About & update", blue);
         return;
@@ -243,6 +253,21 @@ void render() {
     }
     if (mode == Monitor) {
         monitorScreen();
+    } else if (mode == Scan && s.panel == 5) {
+        text(10, 77, 2, white, "Channel occupancy");
+        text(10, 101, 1, muted, "Samples above -100 dBm / tap to lock");
+        for (int k = 0; k < 2; k++) {
+            int slot = v.extreme(r.bins(), k);
+            if (slot < 0) {
+                text(10, 138, 1, muted, "Waiting for samples");
+                break;
+            }
+            int f = c.low + slot * c.step;
+            button(6, 118 + k * 54, 308, 47, k ? Plus : Less,
+                   fmt("%s %d.%d MHz  %d%%  n=%u", k ? "Busy" : "Quiet", f / 10, f % 10,
+                       v.occupancy(slot), unsigned(v.total[slot])),
+                   k ? gold : mint);
+        }
     } else if (mode == Scan && !s.panel) {
         int n = r.bins();
         for (int i = 0; i < n; i++)
@@ -264,11 +289,12 @@ void render() {
             }
         for (int i = 0; i < 10; i++)
             hit(10 + i * 30, 70, 30, 97, Graph + i);
+        hit(6, 168, 308, 25, Occupancy);
         int peak = v.strongest(n);
         text(10, 176, 1, white,
              peak < 0 ? "Scanning for energy"
-                      : fmt("Floor %d   Peak %d dBm   %d.%d MHz", v.floor, v.peak[peak],
-                            (c.low + peak * c.step) / 10, (c.low + peak * c.step) % 10));
+                      : fmt("Busy %d%%   Peak %d dBm   %d.%d MHz   > Stats", v.occupancy(peak),
+                            v.peak[peak], (c.low + peak * c.step) / 10, (c.low + peak * c.step) % 10));
         if (!s.notice[0])
             button(234, 28, 80, 36, Peak, "Peak", gold);
         row(Left, "Setup", Middle, r.locked ? "Sweep" : "Lock", Right, "Reset");
@@ -334,6 +360,11 @@ void render() {
              s.down ? fmt("LAST DOWNLINK   %d dBm    %d dB", s.rssi, s.snr) : "No downlink samples");
         row(Left, "Interval", Middle, "CSV", Right, s.running ? "Pause" : s.joined ? "Start" : "Join");
     } else if (mode == Chat) {
+        if (!s.notice[0] && !s.txError)
+            button(226, 28, 88, 36, Phone, s.phoneState ? "BLE on" : "Phone",
+                   s.phoneState ? mint : blue);
+        else
+            hit(226, 28, 88, 36, Phone);
         button(6, 71, 97, 36, More, "To", blue);
         button(109, 71, 100, 36, ProfileMenu, "Profile", blue);
         button(215, 71, 99, 36, Extra, s.sharing ? "GPS shared" : "GPS private",
@@ -385,8 +416,19 @@ void tap(int x, int y) {
     notice("");
     s.txError = nullptr;
     if (id == Back && s.panel) {
-        if (r.mode == Monitor)
+        if (r.mode == Monitor) {
+            if (s.panel == 6) {
+                s.editMode = 0;
+                s.panel = 5;
+                return;
+            }
+            if (s.panel == 5) {
+                s.panel = 4;
+                return;
+            }
+            s.book.selected = -1;
             inspector.close();
+        }
         s.editMode = 0;
         s.panel = 0;
         if (r.mode == Scan)
@@ -397,6 +439,8 @@ void tap(int x, int y) {
         if (change(id == Back ? Home : Mode(id))) {
             inspector.close();
             inspector.session.clear();
+            if (r.mode == Monitor)
+                s.book.resume(uptime());
             s.hold = false;
             s.age = s.panel = 0;
             clearLevels();
@@ -454,6 +498,20 @@ void tap(int x, int y) {
     } else if (r.mode == Monitor) {
         monitorTap(id);
     } else if (r.mode == Scan) {
+        if (id == Occupancy) {
+            s.panel = 5;
+            return;
+        }
+        if (s.panel == 5) {
+            int slot = s.levels.extreme(r.bins(), id == Plus);
+            if (slot >= 0) {
+                r.bin = slot;
+                r.locked = true;
+                s.panel = 0;
+                retune();
+            }
+            return;
+        }
         if (id == Peak || (id >= Graph && id < Graph + 10)) {
             int slot =
                 id == Peak ? s.levels.strongest(r.bins()) : ((id - Graph) * 2 + 1) * r.bins() / 20;
@@ -559,6 +617,7 @@ void tap(int x, int y) {
                 if (!t)
                     notice("Use UTC YYYY-MM-DD HH:MM (2024-2099)");
                 else {
+                    s.phoneTime = false;
                     setMeshTime(t);
                     s.panel = 0;
                     notice("UTC set / retry send");

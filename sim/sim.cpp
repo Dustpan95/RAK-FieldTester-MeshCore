@@ -30,7 +30,45 @@ void text(int x, int y, int size, int rgb, const char *s) {
 void retune() {
     app.radio.schedule(now);
 }
+uint32_t uptime() {
+    return now;
+}
+void exportActivity() {
+    const auto &h = app.book.nodes[app.book.selected];
+    static char csv[1024];
+    snprintf(csv, sizeof csv, "%s\n", activityHeader);
+    for (int i = h.recent.count - 1; i >= 0; i--)
+        snprintf(csv + strlen(csv), sizeof csv - strlen(csv), "%s\n", activityRow(h, h.recent.at(i)));
+    download(csv);
+    notice("Activity CSV saved");
+}
+void togglePhone() {
+    app.phoneState = app.phoneState ? 0 : 1;
+    notice("Simulation only / no Bluetooth");
+}
+int repeaters() {
+    return 0;
+}
+int distanceMeters(int id) {
+    return id >= 2 && app.gps.ok ? 438 : -1;
+}
+bool checkRange(int id) {
+    if (id < 2 || !meshTime())
+        return false;
+    if (app.rangePeer != id) {
+        app.rangePeer = id;
+        app.rangeSent = app.rangeAck = 0;
+    }
+    app.rangeSent++;
+    app.rangeAck++;
+    app.directSent++;
+    app.directAck++;
+    app.lastAckMs = 321;
+    return true;
+}
 bool change(Mode m) {
+    if (m != Chat)
+        app.phoneState = 0;
     app.radio.enter(m, now);
     app.radio.schedule(now);
     lastRx = now;

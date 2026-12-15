@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Field Desk · US915</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101a20;color:#edf6f5;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:5vw 22px}header,.actions,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #41535b;padding-bottom:15px}
+small,th,output{font:600 13px/1.6 ui-monospace,monospace;color:#83e7c4;letter-spacing:.04em}
+h1{margin:25px 0 0;font-size:clamp(36px,6vw,56px);letter-spacing:-.045em}h2{font-size:22px;margin:0 0 12px}
+p{color:#bbccd2;margin:8px 0 18px;max-width:75ch}button,select{background:#20333e;border:1px solid #465d69;border-radius:7px;color:inherit;font:600 14px system-ui;padding:12px 16px;cursor:pointer}
+button:hover,button:focus-visible{border-color:#82e4c3}button:disabled{opacity:.55;cursor:default}
+#import{background:#89e8c3;color:#10202a}output{display:block;padding:18px 0}
+section{background:#182832;padding:20px;border-radius:12px;margin-bottom:20px;overflow:auto}
+.tools{justify-content:space-between}table{border-collapse:collapse;width:100%;font:14px ui-monospace,monospace;white-space:nowrap}
+td,th{text-align:left;padding:12px;border-top:1px solid #344854}td:first-child,th:first-child{padding-left:0}svg{display:block;width:100%;max-height:400px;background:#101a20;border-radius:6px}
+.green{color:#82e4c3}.amber{color:#ffc16e}.grey{color:#a7bac6}details{margin-top:20px}summary{cursor:pointer}
+</style>
+<main>
+<header><small>FIELD   /   RAK10701 PLUS</small><small>US915   ·   LOCAL SESSION</small></header>
+<h1>Field Desk</h1>
+<p>Review nearby devices and plot field tests. Files stay in this tab. Close it to clear your session.</p>
+<div class="actions">
+<button id="import">Open CSV files</button><input hidden id="csv" type="file" accept=".csv,.txt" multiple>
+<button id="usb">Listen over USB</button>
+<button id="compare">Add ChirpStack JSON</button><input hidden id="json" type="file" accept=".json,.jsonl,.txt">
+<button id="demo">Try sample data</button><button id="clear">Clear</button>
+</div>
+<output id="status" role="status">Waiting for a CSV export or sample data.</output>
+<section id="activity" hidden>
+<div class="tools"><h2 id="counts"></h2><select aria-label="Filter device" id="device"></select></div>
+<p>Newest imported observations first. A candidate matches DevAddr, FCnt16 and port in your export. Check the session and timestamps in ChirpStack before inferring delivery.</p>
+<table><thead><tr><th>Device</th><th>Uptime (s)</th><th>MHz / SF</th><th>RSSI</th><th>SNR</th><th>FCnt16 / port</th><th>Server export</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section id="coverage" hidden>
+<div class="tools"><h2>Survey coverage</h2><button id="geo">Save GeoJSON</button></div>
+<p id="summary"></p>
+<svg id="map" role="img" aria-label="Local north-up survey plot by GPS position" viewBox="0 0 840 360"></svg>
+<p><span class="green">● ACK</span> &nbsp; <span class="amber">● Downlink only</span> &nbsp; <span class="grey">● No downlink recorded</span></p>
+<p id="scale"></p>
+</section>
+<section>
+<h2>Collect an office trace</h2>
+<p>Open LoRaWAN Monitor on the tester, choose Devices, then Activity &amp; alerts. Select Listen over USB in desktop Chrome or Edge, choose the tester’s normal serial port, then tap CSV on the tester. Repeat for each device. For coverage, use CSV in Field Testing.</p>
+<button id="save" disabled>Save activity CSV</button> <button id="survey" disabled>Save survey CSV</button>
+<details><summary>About the data</summary>
+<p>USB listens at 115200 and sends no commands. Use the tester to set radio parameters. A single receiver can miss uplinks, and a join request alone cannot establish activation. Exports include at most six recent observations per device. Repeated imports append duplicates.</p>
+<p>Use an authorized ChirpStack v4 uplink JSON object, array or one object per line from the same session. Only devAddr, fCnt and fPort are compared. No server connection or keys are required. Counter wrap, retries and reused addresses can create false matches.</p>
+<p>The map uses a local projection. Only points with a valid fix appear. No ACK can also mean a missed downlink. Save files privately because device identifiers and coordinates can be sensitive. Clear before switching sessions.</p>
+</details>
+</section>
+</main>
+<script>
+'use strict'
+const el=id=>document.getElementById(id), statusText=t=>el('status').textContent=t
+const activityHeader='id,label,type,uptime_ms,khz,sf,rssi,snr,fcnt16,port'
+const surveyHeader='uptime_ms,seq,fix,latitude_e7,longitude_e7,downlink,rssi_dbm,snr_db,ack'
+const activity=[],survey=[],server=new Set()
+let sample=false,reader=null
+function parse(text,kind=''){
+  const integer=(v,lo,hi)=>/^-?\d{1,10}$/.test(v)&&+v>=lo&&+v<=hi
+  const uint=v=>integer(v,0,4294967295)
+  for(const raw of text.split(/\r?\n/)){
+    const line=raw.trim().replace(/^sim_ms,/,'uptime_ms,')
+    if(line===activityHeader||line===surveyHeader){kind=line;continue}
+    const v=line.split(',')
+    if(kind===activityHeader&&v.length===10&&activity.length<3000){
+      const [id,name,type,ms,khz,sf,db,snr,cnt,port]=v
+      const join=type==='join'
+      if((join?/^[\da-f]{16}$/i.test(id):type==='data'&&/^[\da-f]{8}$/i.test(id))&&
+        /^(?!-)[\w-]{0,15}$/.test(name)&&uint(ms)&&integer(khz,902000,928000)&&
+        integer(sf,7,10)&&integer(db,-160,0)&&integer(snr,-128,127)&&
+        (join?cnt==='-1':integer(cnt,0,65535))&&integer(port,-1,255)){
+        v[0]=id.toUpperCase()
+        activity.push(v)
+      }
+    }else if(kind===surveyHeader&&v.length===9&&survey.length<3000&&uint(v[0])&&uint(v[1])&&
+        [2,5,8].every(i=>/^[01]$/.test(v[i]))&&integer(v[3],-900000000,900000000)&&integer(v[4],-1800000000,1800000000)&&
+        integer(v[6],-160,0)&&integer(v[7],-128,127))survey.push(v.map(Number))
+  }
+  return kind
+}
+function compare(text){
+  let items
+  try{items=JSON.parse(text)}catch{items=text.trim().split(/\r?\n/).map(s=>JSON.parse(s))}
+  for(const e of Array.isArray(items)?items:[items]){
+    if(typeof e?.devAddr==='string'&&/^[\da-f]{8}$/i.test(e.devAddr)&&Number.isInteger(e.fCnt)&&e.fCnt>=0&&e.fCnt<=4294967295&&Number.isInteger(e.fPort)&&e.fPort>=0&&e.fPort<256)
+      server.add([e.devAddr.toUpperCase(),e.fCnt%65536,e.fPort].join('/'))
+  }
+}
+function draw(){
+  el('activity').hidden=!activity.length
+  const filter=el('device'),current=filter.value
+  const ids=new Map(activity.map(([id,label])=>[id,label]))
+  filter.replaceChildren(new Option('All devices',''))
+  for(const [id,label] of ids)filter.add(new Option((label+' '+id).trim(),id))
+  filter.value=ids.has(current)?current:''
+  const rows=el('rows')
+  rows.replaceChildren()
+  for(const [id,name,type,ms,f,sf,db,snr,cnt,port] of activity.slice().reverse()){
+    if(filter.value&&filter.value!==id)continue
+    const match=type==='join'?'Join request':!server.size?'No export':server.has([id,cnt,port].join('/'))?'Candidate':'No match'
+    const tr=rows.insertRow()
+    for(const value of [(name+' '+id).trim(),(+ms/1000).toFixed(1),f/1000+' / '+sf,db,snr,type==='join'?'—':cnt+' / '+port,match])
+      tr.insertCell().textContent=value
+  }
+  el('counts').textContent=ids.size+' devices · '+rows.rows.length+' observations'
+  const fixes=survey.filter(v=>v[2])
+  el('coverage').hidden=!survey.length
+  el('save').disabled=!activity.length
+  el('survey').disabled=!survey.length
+  el('geo').disabled=!fixes.length
+  el('summary').textContent=survey.length+' records · '+fixes.length+' with GPS · '+survey.filter(v=>v[8]).length+' ACK'
+  const map=el('map')
+  map.replaceChildren()
+  el('scale').textContent='Waiting for valid fixes.'
+  if(!fixes.length)return
+  const lon=fixes[0][4],lat=fixes[0][3]
+  const xs=fixes.map(v=>(v[4]-lon)*.011132*Math.cos(lat*Math.PI/1.8e9)),ys=fixes.map(v=>(v[3]-lat)*.011132)
+  const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y
+  const m=Math.max(w/780,h/300,.05)
+  function mark(tag,attrs,content=''){
+    const n=document.createElementNS(map.namespaceURI,tag)
+    for(const key in attrs)n.setAttribute(key,attrs[key])
+    n.textContent=content
+    map.append(n)
+    return n
+  }
+  for(let i=0;i<9;i++)mark('path',{d:'M'+(20+i*100)+' 0v360',stroke:'#223741'})
+  for(let i=0;i<4;i++)mark('path',{d:'M0 '+(30+100*i)+'h840',stroke:'#223741'})
+  fixes.forEach((v,i)=>{
+    const dot=mark('circle',{cx:420+(xs[i]-x-w/2)/m,cy:180-(ys[i]-y-h/2)/m,r:7,fill:v[8]?'#82e4c3':v[5]?'#ffc16e':'#a7bac6',stroke:'#101a20'})
+    dot.append(mark('title',{},'#'+v[1]+' · '+v[3]/1e7+', '+v[4]/1e7+(v[5]?' · '+v[6]+' dBm':'')))
+  })
+  el('scale').textContent='North up · '+(100*m).toFixed(1)+' m per grid square · hover for coordinates'
+}
+function save(file,text){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([text],{type:'application/octet-stream'}))
+  a.download=(sample?'sample-':'')+file
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+el('save').onclick=()=>save('activity.csv',[activityHeader,...activity].join('\n'))
+el('survey').onclick=()=>save('survey.csv',[surveyHeader,...survey].join('\n'))
+el('geo').onclick=()=>save('survey.geojson',JSON.stringify({type:'FeatureCollection',features:survey.filter(v=>v[2]).map(v=>({
+ type:'Feature',geometry:{type:'Point',coordinates:[v[4]/1e7,v[3]/1e7]},
+ properties:{seq:v[1],uptime_ms:v[0],ack:!!v[8],downlink:!!v[5],rssi:v[5]?v[6]:null,snr:v[5]?v[7]:null}
+}))}))
+el('device').onchange=draw
+function clear(){
+  sample=false
+  activity.length=survey.length=0
+  server.clear()
+  draw()
+  statusText('Session cleared.')
+}
+function report(){
+  draw()
+  statusText((sample?'Sample · ':'')+activity.length+' activity rows · '+survey.length+' survey rows · '+server.size+' server identifiers'+
+    (Math.max(activity.length,survey.length)>=3000?' · 3000 row limit reached':''))
+}
+el('clear').onclick=clear
+el('demo').onclick=()=>{
+  if(activity.length||survey.length||server.size)return statusText('Clear the current session before trying the sample.')
+  sample=true
+  parse([activityHeader,'01020304,Bench,data,1000,903900,10,-83,6,41,10','01020304,Bench,data,61000,904100,10,-85,4,42,10','1234567890ABCDEF,Spare,join,81300,903900,10,-98,2,-1,-1',surveyHeader,
+    ...Array.from({length:20},(_,i)=>[i*60000,i,1,410000000+Math.round(5000*Math.sin(i/4)), -930000000+i*1100,+!!(i%5),-85-i,8-i,+!!(i%5&&i%4)])].join('\n'))
+  report()
+}
+for(const [button,input] of [['import','csv'],['compare','json']]){
+  el(button).onclick=()=>el(input).click()
+  el(input).onchange=async e=>{
+    try{
+      if(sample)clear()
+      for(const file of e.target.files){
+        if(file.size>4e6)throw Error()
+        const text=await file.text()
+        if(input==='json')compare(text)
+        else parse(text)
+      }
+      report()
+    }catch{draw();statusText('Check file format and the 4 MB file limit.')}
+    finally{e.target.value=''}
+  }
+}
+el('usb').onclick=async()=>{
+  if(reader){await reader.cancel();return}
+  if(!navigator.serial)return statusText('Use desktop Chrome or Edge, or open a CSV instead.')
+  let port,opened=false,partial='',kind='',failed=false
+  const decoder=new TextDecoder()
+  const controls=['demo','clear','import','compare']
+  try{
+    el('usb').disabled=true
+    port=await navigator.serial.requestPort()
+    await port.open({baudRate:115200})
+    opened=true
+    reader=port.readable.getReader()
+    if(sample)clear()
+    controls.forEach(id=>el(id).disabled=true)
+    el('usb').textContent='Stop listening'
+    el('usb').disabled=false
+    statusText('Listening · tap CSV on the tester.')
+    while(true){
+      const {done,value}=await reader.read()
+      if(done)break
+      partial+=decoder.decode(value,{stream:true})
+      const end=partial.lastIndexOf('\n')
+      if(end>=0){
+        const before=activity.length+survey.length
+        kind=parse(partial.slice(0,end),kind)
+        partial=partial.slice(end+1)
+        if(activity.length+survey.length>before)report()
+      }
+      if(partial.length>1024){partial='';kind=''}
+    }
+  }catch{failed=true}
+  finally{
+    el('usb').disabled=true
+    reader?.releaseLock()
+    reader=null
+    if(opened)await port.close().catch(()=>{})
+    controls.forEach(id=>el(id).disabled=false)
+    el('usb').disabled=false
+    el('usb').textContent='Listen over USB'
+    if(failed)statusText('USB cancelled or unavailable. Check the port and close other serial apps.')
+    else report()
+  }
+}
+</script>
+</html>

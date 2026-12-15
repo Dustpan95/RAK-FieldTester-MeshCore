@@ -1,7 +1,9 @@
-# Field 0.2 engineering build
+# Field 0.3 engineering build
 
 See the [operating guide](field-guide.md) for each screen, privacy boundaries and the offline Chrome and Edge installer. The update targets existing Field installations on Plus VC. No public firmware binary is posted. The new application and browser transfer have not been tested on physical hardware.
 
+- New screens cover opt-in Bluetooth companion mode, network diagnostics, one-message range checks, device activity, local timing alerts and scanner occupancy. Field Desk plots survey exports and compares optional server logs offline.
+- Mock BLE tests exercise authorization, link isolation, MTU and queue boundaries. Two in-memory MeshCore nodes exercise the binary phone adapter. The official iPhone app, physical radio, TFT band rendering and real BLE stack have yet to be tested together.
 - Verified using independent synthetic LoRaWAN 1.0.x vectors with 240 payload sizes, including modified MIC rejection and explicit counter upper bits.
 - Paired the official MeshCore implementation in memory for named advertisements, zero-hop discovery, group and direct exchange, acknowledgement and saved peer restoration.
 - Exercised touchscreen workflows in Chromium. Tested generated Web Serial transfers against a synthetic Nordic receiver with resume, disconnect, corruption, cancellation, wrong port and rejection cases. The installer embeds the verified init packet and application only.
@@ -29,7 +31,7 @@ Native tests cover a simulated receiver, invalid dates, time without position an
 
 Open work includes VC recovery if the application fails to start, electrical and touch validation, on-air MeshCore interoperability, GNSS time and entropy checks, compliant RF testing, live ChirpStack integration, power measurements and watchdog fault injection. The simulator skips hardware reboot delays and simulates joins and sends. It does not exercise RF, crypto exchange or GNSS silicon.
 
-No Bluetooth companion protocol, deep sleep, secure credential erase, adaptive frequency hopping, factory gateway analytics or independent hardware recovery test. Credentials must already be provisioned. CSV and chats are session-only. Battery levels are approximate. Do not use field results for safety-critical decisions.
+No deep sleep, secure credential erase, adaptive frequency hopping, factory gateway analytics or independent hardware recovery test. Credentials must already be provisioned. CSV and chats are session-only. Battery levels are approximate. Do not use field results for safety-critical decisions.
 
 ## Verification record
 

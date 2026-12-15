@@ -56,7 +56,9 @@ void requestDfu() {
 class Canvas : public Adafruit_GFX {
     uint16_t palette[16]{};
     int used = 0;
-    uint8_t pixels[240][160]{};
+    // Reuse one indexed buffer for two passes over a stable UI state.
+    int top = 0;
+    uint8_t pixels[120][160]{};
     uint32_t previous[240]{};
 
   public:
@@ -71,16 +73,18 @@ class Canvas : public Adafruit_GFX {
         palette[used] = c;
         return used++;
     }
+    void beginBand(int origin) { top = origin; }
     void drawPixel(int16_t x, int16_t y, uint16_t v) override {
-        if (x < 0 || y < 0 || x >= 320 || y >= 240)
+        y -= top;
+        if (x < 0 || y < 0 || x >= 320 || y >= 120)
             return;
         auto &p = pixels[y][x / 2];
         p = x & 1 ? (p & 15) | (v << 4) : (p & 240) | v;
     }
     void flush() {
         uint16_t line[320];
-        for (int y = 0; y < 240; y++) {
-            auto *p = pixels[y];
+        for (int y = top; y < top + 120; y++) {
+            auto *p = pixels[y - top];
             uint32_t h = crc(p, 160);
             if (h == previous[y])
                 continue;
@@ -115,6 +119,17 @@ bool store(Mode m) {
 }
 void brightness() {
     analogWrite(WB_IO3, app.asleep ? 0 : 100 + app.radio.cfg.light * 15);
+}
+#include "phone_device.h"
+uint32_t uptime() {
+    return millis();
+}
+void exportActivity() {
+    const auto &h = app.book.nodes[app.book.selected];
+    Serial.println(activityHeader);
+    for (int i = h.recent.count - 1; i >= 0; i--)
+        Serial.println(activityRow(h, h.recent.at(i)));
+    notice("Activity sent to USB");
 }
 void save() {
     if (!store(Home))
@@ -238,6 +253,8 @@ bool change(Mode m) {
         notice("Radio busy / wait");
         return false;
     }
+    if (r.mode == Chat && m != Chat)
+        stopPhone();
     bool raw = m >= Chat && m <= Meter;
     if (m == Survey)
         app.joined = false;
@@ -461,6 +478,8 @@ void pollDevice() {
         return;
     }
     tickRadio(now);
+    if (app.radio.mode == Chat)
+        tickPhone(now);
     static uint32_t poll = 0;
     static bool button = false;
     if (now - poll >= 30) {
@@ -470,6 +489,8 @@ void pollDevice() {
             if (app.asleep && app.radio.mode == Monitor) {
                 inspector.close();
                 inspector.session.clear();
+                app.book.selected = -1;
+                app.editMode = 0;
                 app.panel = 0;
             }
             brightness();
@@ -499,6 +520,7 @@ void pollDevice() {
     if (now - sensors >= 500) {
         sensors = now;
         int bat = analogRead(WB_A0);
+        app.batteryMv = (bat * 6300 + 500) / 1000;
         app.battery = bat >= 635 ? 100 : bat >= 604 ? 75 : bat >= 584 ? 50 : bat >= 562 ? 25 : 0;
         if (hasGps) {
             uint32_t utc = readNavigation(gps, app.gps, now, lastFix);
@@ -511,6 +533,8 @@ void pollDevice() {
             if (app.radio.mode == Monitor) {
                 inspector.close();
                 inspector.session.clear();
+                app.book.selected = -1;
+                app.editMode = 0;
                 app.panel = 0;
             }
             app.asleep = true;
@@ -518,8 +542,11 @@ void pollDevice() {
         }
     }
     if (!app.asleep && int32_t(now - redraw) >= 0) {
-        render();
-        canvas.flush();
+        for (int y = 0; y < 240; y += 120) {
+            canvas.beginBand(y);
+            render();
+            canvas.flush();
+        }
         redraw = now + 250;
     }
     delay(2);

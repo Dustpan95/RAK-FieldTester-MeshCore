@@ -33,4 +33,4 @@ done
 arduino-cli compile --jobs 4 --fqbn "$FQBN:${opts}supportUS915=1" --build-path "$B/obj" \
   --build-property 'recipe.hooks.sketch.prebuild.1.pattern=' \
   --build-property "compiler.cpp.extra_flags=$maps -I$ROOT/compat -I$D -DMAX_GROUP_CHANNELS=2 -DMAX_CONTACTS=12 -DED25519_NO_SEED -std=gnu++14" \
-  --build-property "compiler.c.extra_flags=$maps -DFIELD_MANUAL_JOIN -I$D -DED25519_NO_SEED" "$S"
+  --build-property "compiler.c.extra_flags=$maps -DFIELD_MANUAL_JOIN -DFIELD_PHONE -I$ROOT/firmware -I$D -DED25519_NO_SEED" "$S"

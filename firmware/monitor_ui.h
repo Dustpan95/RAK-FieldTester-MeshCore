@@ -1,48 +1,62 @@
 // Included inside field after the common UI controls.
 Inspector inspector;
-struct Heard {
-    char id[17]{};
-    int count = 0, best = -151;
-    uint32_t ms = 0, khz = 0;
-    int sf = 0;
-};
-Heard heard[32];
-int nHeard = 0;
-void summarize(const State &s) {
-    nHeard = 0;
-    for (int i = 0; i < s.frames.count; i++) {
-        const auto &f = s.frames.at(i);
-        int j = 0;
-        while (j < nHeard && strcmp(heard[j].id, f.id))
-            j++;
-        if (j == nHeard) {
-            heard[j] = Heard{};
-            strcpy(heard[j].id, f.id);
-            heard[j].ms = f.ms;
-            heard[j].khz = f.khz;
-            heard[j].sf = f.sf;
-            nHeard++;
-        }
-        heard[j].count++;
-        if (heard[j].best < f.rssi)
-            heard[j].best = f.rssi;
-    }
+uint32_t uptime();
+void exportActivity();
+const char *activityHeader = "id,label,type,uptime_ms,khz,sf,rssi,snr,fcnt16,port";
+const char *activityRow(const Activity &h, const Observation &v) {
+    static char line[128];
+    snprintf(line, sizeof line, "%s,%s,%s,%lu,%lu,%d,%d,%d,%d,%d", h.id, h.label,
+             h.join ? "join" : "data", (unsigned long)v.ms, (unsigned long)v.khz, v.sf, v.db, v.snr,
+             h.join ? -1 : int(v.counter), v.port);
+    return line;
 }
 void monitorScreen() {
     auto &s = app;
     auto &r = s.radio;
     auto &d = inspector;
     const Frame &f = d.frame;
-    if (s.panel == 4) {
-        const auto &h = heard[s.cursor];
-        text(8, 72, 1, blue,
-             fmt("RECENT IDs   %d / %d    %s", s.cursor + 1, nHeard,
-                 strlen(h.id) == 16 ? "DevEUI" : "DevAddr"));
-        text(8, 91, 2, white, h.id);
-        text(8, 118, 1, mint,
-             fmt("%d heard   Peak %d dBm    Last %lus", h.count, h.best, (unsigned long)h.ms / 1000));
-        text(8, 139, 1, muted, fmt("Last RX   %lukHz   SF%d", (unsigned long)h.khz, h.sf));
-        text(8, 163, 1, muted, "Snapshot of recent frames / unverified IDs");
+    if (s.panel == 4 || s.panel == 5) {
+        const Activity &h = s.book.nodes[s.book.selected];
+        auto &v = h.recent.at(0);
+        uint32_t now = uptime();
+        if (s.panel == 5) {
+            const auto &e = h.recent.at(s.eventAge);
+            text(8, 71, 1, blue,
+                 fmt("%.16s  RX %d/%d   %lus ago", h.id, s.eventAge + 1, h.recent.count,
+                     (unsigned long)(now - e.ms) / 1000));
+            text(8, 88, 1, white,
+                 fmt("%lukHz SF%d   %d dBm    %d dB", (unsigned long)e.khz, e.sf, e.db, e.snr));
+            text(8, 104, 1, white,
+                 h.join ? "Join request / result unknown"
+                        : fmt("FCnt %u   Port %d   Resets? %lu", unsigned(e.counter), e.port,
+                              (unsigned long)h.discontinuities));
+            text(8, 121, 1, muted,
+                 h.interval && h.expected
+                     ? fmt("Last interval %lus   Due in %lus", (unsigned long)h.interval / 1000,
+                           (unsigned long)h.dueIn(now))
+                 : h.interval ? fmt("Last interval %lus / watch off", (unsigned long)h.interval / 1000)
+                              : "Waiting for another sample");
+            button(6, 144, 150, 42, More, "Label", blue);
+            button(163, 144, 151, 42, Extra,
+                   h.expected ? fmt("Every %us", unsigned(h.expected)) : "Watch off", gold);
+            row(Prev, "Older", Next, "Newer", Right, "CSV");
+            return;
+        }
+        const char *state[] = {"HEARD", "ACTIVE", "OVERDUE", "SILENT"};
+        int st = r.fault ? 0 : h.status(now);
+        text(8, 71, 1, blue,
+             fmt("RECENT IDs %d/%d   %s   %.15s", s.book.selected + 1, s.book.used,
+                 h.join ? "DevEUI" : "DevAddr", h.label));
+        text(8, 87, 2, white, h.id);
+        text(225, 91, 1, st > 1 ? gold : mint, r.fault ? "PAUSED" : state[st]);
+        text(8, 109, 1, white,
+             fmt("%lu RX   %lus ago    %d dBm    %d dB", (unsigned long)h.count,
+                 (unsigned long)(now - v.ms) / 1000, v.db, v.snr));
+        text(8, 126, 1, muted,
+             h.join ? "Join requests / gateway result unknown"
+                    : fmt("FCnt %u   Gaps? %lu   Repeats %lu", unsigned(v.counter),
+                          (unsigned long)h.gaps, (unsigned long)h.repeats));
+        button(6, 146, 308, 42, Option, "Activity & alerts", blue);
         row(Prev, "Prev", Next, "Next", Confirm, "Filter");
     } else if (s.panel == 1) {
         text(9, 75, 1, muted,
@@ -134,7 +148,9 @@ void monitorScreen() {
             text(8, 107, 2, muted, "Listening...");
         button(6, 153, 99, 36, Option, "Tune", blue);
         button(110, 153, 100, 36, Extra, "Inspect", blue);
-        button(215, 153, 99, 36, Records, "Devices");
+        int alerts = r.fault ? 0 : s.book.alarms(uptime());
+        button(215, 153, 99, 36, Records, alerts ? fmt("Late %d", alerts) : "Devices",
+               alerts ? gold : white);
         row(Left, "History", Middle, r.locked ? "Resume" : "Lock", Right,
             s.filter[0] ? "Clear" : "Filter");
     }
@@ -143,22 +159,74 @@ void monitorTap(int id) {
     auto &s = app;
     auto &r = s.radio;
     auto &d = inspector;
-    if (s.panel == 4) {
-        if (id == Prev || id == Next)
-            s.cursor = (s.cursor + nHeard + (id == Next ? 1 : -1)) % nHeard;
+    if (s.panel == 6) {
+        size_t n = strlen(s.edit);
+        if (id == Option)
+            digits = !digits;
+        if (id == Case) {
+            s.lower = !s.lower;
+            digits = false;
+        }
+        if (id == Less && n)
+            s.edit[n - 1] = 0;
+        if (id >= Key && id < Key + 30 && n < 15) {
+            char ch = keyset()[id - Key];
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                ch == '_' || (ch == '-' && n)) {
+                s.edit[n] = ch;
+                s.edit[n + 1] = 0;
+            }
+        }
         if (id == Confirm) {
-            s.filterTo(heard[s.cursor].id);
+            strcpy(s.book.nodes[s.book.selected].label, s.edit);
+            s.editMode = 0;
+            s.panel = 5;
+        }
+        return;
+    }
+    if (s.panel == 5) {
+        Activity &h = s.book.nodes[s.book.selected];
+        if (id == Prev || id == Next)
+            s.eventAge = (s.eventAge + h.recent.count + (id == Prev ? 1 : -1)) % h.recent.count;
+        if (id == Extra) {
+            const uint16_t rates[] = {0, 10, 30, 60, 120, 300, 600, 900, 1800, 3600};
+            int i = 0;
+            while (i < 9 && rates[i] != h.expected)
+                i++;
+            h.expected = rates[(i + 1) % 10];
+        }
+        if (id == More) {
+            s.edit[0] = 0;
+            s.editMode = 3;
+            digits = s.lower = false;
+            s.panel = 6;
+        }
+        if (id == Right)
+            exportActivity();
+        return;
+    }
+    if (s.panel == 4) {
+        int &index = s.book.selected;
+        if (id == Prev || id == Next)
+            index = (index + s.book.used + (id == Next ? 1 : -1)) % s.book.used;
+        if (id == Option) {
+            s.eventAge = 0;
+            s.panel = 5;
+        }
+        if (id == Confirm) {
+            s.filterTo(s.book.nodes[index].id);
+            index = -1;
             s.panel = 0;
         }
         return;
     }
     if (id == Records) {
-        summarize(s);
-        if (nHeard) {
-            s.cursor = 0;
-            s.panel = 4;
-        } else
+        if (!s.book.used) {
             notice("No devices heard yet");
+            return;
+        }
+        s.book.selected = s.book.newest();
+        s.panel = 4;
         return;
     }
     if (s.panel == 3) {

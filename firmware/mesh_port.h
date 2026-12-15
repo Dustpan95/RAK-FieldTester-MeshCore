@@ -4,6 +4,7 @@
 #include <helpers/SimpleMeshTables.h>
 #include <udrv_trng.h>
 #include "storage.h"
+#include "companion.h"
 
 namespace field {
 struct Clock : mesh::RTCClock, mesh::MillisecondClock {
@@ -71,6 +72,33 @@ struct Messenger : BaseChatMesh {
     State &s;
     Clock &clock;
     Profile profile;
+    Companion phone;
+    uint32_t startedDM = 0;
+    bool rangeDM = false;
+    void beginDirect() {
+        startedDM = millis();
+        s.directSent++;
+        s.directPending = pending = true;
+    }
+    bool rangeTest(int id) {
+        if (id < 2 || !active || pending || s.radio.mode != Chat || s.radio.fault || !clock.epoch ||
+            !getContactByIdx(MAX_ANON_CONTACTS + id - 2, dest) || dest.type != 1)
+            return false;
+        if (s.rangePeer != id) {
+            s.rangePeer = id;
+            s.rangeSent = s.rangeAck = 0;
+        }
+        char body[40];
+        snprintf(body, sizeof body, "Range check %lu", (unsigned long)s.rangeSent + 1);
+        uint32_t timeout = 0;
+        if (sendMessage(dest, clock.getCurrentTimeUnique(), 0, body, ack, timeout) == MSG_SEND_FAILED)
+            return false;
+        beginDirect();
+        rangeDM = true;
+        s.rangeSent++;
+        s.message("Queued", body, dest.name, clock.getCurrentTime());
+        return true;
+    }
     ChannelDetails *group = nullptr;
     ContactInfo dest{};
     uint32_t ack = 0;
@@ -122,6 +150,11 @@ struct Messenger : BaseChatMesh {
         next.check = crc(&next, offsetof(Profile, check));
         if (!writePage(api.system.flash, profileOffset, (uint8_t *)&next, sizeof next))
             return false;
+        // Channel indexes in queued frames refer to the previous profile.
+        if (strcmp(s.hashtag, next.tag)) {
+            phone.inbox.head = phone.inbox.count = 0;
+            phone.tickle = false;
+        }
         profile = next;
         strcpy(s.node, profile.name);
         strcpy(s.hashtag, profile.tag);
@@ -159,6 +192,8 @@ struct Messenger : BaseChatMesh {
     }
     bool allowPacketForward(const mesh::Packet *) override { return false; }
     void onDiscoveredContact(ContactInfo &c, bool fresh, uint8_t, const uint8_t *) override {
+        if (phone.connected)
+            phone.advertNotice.contact(0x8a, c);
         if (fresh)
             s.message("Found", c.name, c.name, clock.getCurrentTime(), true);
     }
@@ -169,15 +204,26 @@ struct Messenger : BaseChatMesh {
     ContactInfo *processAck(const uint8_t *data) override {
         if (!pending || memcmp(data, &ack, 4))
             return nullptr;
-        pending = false;
+        s.directPending = pending = false;
+        s.directAck++;
+        s.lastAckMs = uint32_t(millis() - startedDM);
+        if (rangeDM)
+            s.rangeAck++;
+        rangeDM = false;
+        phone.confirmed(ack, s.lastAckMs);
         s.message("System", "Acknowledged", dest.name, clock.getCurrentTime());
         return &dest;
     }
-    void onMessageRecv(const ContactInfo &c, mesh::Packet *, uint32_t stamp, const char *txt) override {
+    void onMessageRecv(const ContactInfo &c, mesh::Packet *pkt, uint32_t stamp,
+                       const char *txt) override {
+        phone.receive(c.id.pub_key, 0, pkt, stamp, txt);
+        s.lastHops = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
         s.message(c.name, txt, c.name, stamp, true);
     }
-    void onChannelMessageRecv(const mesh::GroupChannel &ch, mesh::Packet *, uint32_t stamp,
+    void onChannelMessageRecv(const mesh::GroupChannel &ch, mesh::Packet *pkt, uint32_t stamp,
                               const char *txt) override {
+        phone.receive(nullptr, findChannelIdx(ch), pkt, stamp, txt);
+        s.lastHops = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
         const char *channel = findChannelIdx(ch) == 1 ? s.hashtag : "Public";
         s.message(channel, txt, channel, stamp, true);
     }
@@ -198,7 +244,7 @@ struct Messenger : BaseChatMesh {
         return 1000 + 6 * air * (hops + 1);
     }
     void onSendTimeout() override {
-        pending = false;
+        rangeDM = phone.phoneDM = s.directPending = pending = false;
         s.message("System", "No acknowledgement", dest.name, clock.getCurrentTime());
     }
     bool send(bool advert) {
@@ -235,6 +281,8 @@ struct Messenger : BaseChatMesh {
         uint32_t timeout;
         pending = sendMessage(dest, clock.getCurrentTimeUnique(), 0, s.draft, ack, timeout) !=
                   MSG_SEND_FAILED;
+        if (pending)
+            beginDirect();
         return pending || s.reject("Direct send failed / retry");
     }
 };

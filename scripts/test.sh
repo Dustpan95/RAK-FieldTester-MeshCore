@@ -8,6 +8,8 @@ touch .build/flash-mocks/{pin_define,uhal_flash}.h
 flash="$ARDUINO_DIRECTORIES_DATA/packages/rak_rui/hardware/nrf52/4.1.0/cores/nRF5/component/udrv/flash"
 gcc -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I.build/flash-mocks -I"$flash" tests/rui_flash.c -o .build/rui-flash
 .build/rui-flash
+gcc -std=c11 -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/phone.c -o .build/phone
+.build/phone
 g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/core.cpp -o .build/test
 .build/test
 g++ -std=c++14 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ifirmware tests/navigation.cpp -o .build/navigation
@@ -25,4 +27,5 @@ g++ -std=c++14 -I"$C" -I"$M" tests/mesh.cpp "$M/Packet.cpp" "$C"/{SHA256,Hash,Cr
 scripts/chat-test.sh
 scripts/sim.sh
 python3 tests/browser.py
+python3 tests/desk.py
 python3 tests/preflight.py

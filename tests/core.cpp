@@ -62,6 +62,41 @@ int main() {
     p[9] = 19;
     s.monitor(p, 23, 120, -112, -4);
     assert(s.frames.count == 1 && s.packets == 2 && s.frames.at(0).khz == 903900);
+    assert(s.book.used == 2 && s.book.nodes[0].join);
+    ActivityBook book;
+    Frame data{};
+    data.type = 2;
+    strcpy(data.id, "12345678");
+    data.counter = 65535;
+    data.ms = UINT32_MAX - 499;
+    book.receive(data);
+    auto &h = book.nodes[0];
+    h.expected = 10;
+    data.counter = 0;
+    data.ms = 500;
+    book.receive(data);
+    assert(!h.gaps && h.interval == 1000 && h.dueIn(500) == 10);
+    data.counter = 4;
+    book.receive(data);
+    book.receive(data);
+    data.counter = 1;
+    book.receive(data);
+    assert(h.gaps == 3 && h.repeats == 1 && h.discontinuities == 1);
+    assert(!book.alarms(15499) && h.status(15500) == 2 && h.status(30500) == 3);
+    book.resume(32000);
+    assert(!book.alarms(32000));
+    for (int i = 1; i <= 28; i++) {
+        snprintf(data.id, sizeof data.id, "%08x", i);
+        book.receive(data);
+        strcpy(book.nodes[book.newest()].label, "A");
+    }
+    assert(book.used == 24 && book.skipped == 5 && !strcmp(h.id, "12345678"));
+    Levels stats;
+    assert(stats.extreme(2, false) == -1);
+    stats.sample(-100, 1);
+    stats.sample(-98, 1);
+    stats.sample(-110, 0);
+    assert(stats.occupancy(1) == 50 && stats.extreme(2, true) == 1 && stats.extreme(2, false) == 0);
     Levels levels;
     for (int i = 0; i < 261; i++)
         levels.sample(i == 260 ? -68 : -113, i);

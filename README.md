@@ -2,9 +2,9 @@
 
 Experimental C++ firmware for a US915 RAK10701 Plus field tester. It combines a standalone MeshCore client, passive LoRaWAN monitoring, a frequency sweep, a signal meter and an OTAA survey tool with touchscreen settings.
 
-**Field 0.2 · Experimental source build.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. The subsequent clock fix and 0.2 features await hardware testing. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
+**Field 0.3 · Experimental source build.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. Later clock, touchscreen, Bluetooth and radio changes await hardware testing. The companion protocol is experimental. Pairing with the official iPhone app is unverified. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
 
-[Download the read-only bootloader checker](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Check-Bootloader.html) · [Download the touchscreen simulator](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Simulator.html) · [Checksums](preview/SHA256SUMS) · [Release notes](docs/release.md)
+[Download the read-only bootloader checker](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Check-Bootloader.html) · [Download the touchscreen simulator](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Simulator.html) · [Download Field Desk](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Field-Desk.html) · [Checksums](preview/SHA256SUMS) · [Release notes](docs/release.md)
 
 For the bootloader checker, save the file as HTML and open it in desktop Chrome or Edge. Connect the stock Plus, close other serial programs and choose its COM port. Only the version query is sent. Results stay in the browser. See [recovery notes](docs/recovery.md) for what a match means.
 
@@ -12,16 +12,20 @@ For the simulator, save the HTML file and open it in a modern browser with WebAs
 
 ## Using the instrument
 
-See the [Field 0.2 guide](docs/field-guide.md) for browser updates, device discovery, authorized session decoding and MeshCore setup.
+See the [Field 0.3 guide](docs/field-guide.md) for browser updates, device discovery, authorized session decoding and MeshCore setup.
 
 | Screen | Operation |
 | --- | --- |
-| MeshCore | Choose a group or peer with **To**. Save up to eight peers. Set a name, open hashtag and advert range under **Profile**. Wait for GPS time or use **Set UTC**. Write messages, send adverts and browse history. Location sharing defaults off. |
-| LoRaWAN Monitor | Use **Devices** for recent IDs, **Inspect** for frame details, **Tune RX** to lock a received tuple, or **Tune** for manual channel and data rate. Supports opt-in LoRaWAN 1.0.x uplink decoding for one authorized session in RAM. A single radio misses traffic while hopping. |
-| Freq Scanner | Set range, dwell and step. Tap **Peak** or a spectrum region to lock. The waterfall shows energy. White marks indicate peak hold. |
+| MeshCore | Choose a group or peer with **To**. Save up to eight peers. Set a name, open hashtag and advert range under **Profile**. Wait for GPS time or use **Set UTC**. Write messages, send adverts and browse history. Location sharing defaults off. **Phone** opens the optional companion, network and peer range screens. |
+| LoRaWAN Monitor | Use **Devices** for live labels, timing alerts and activity CSV, **Inspect** for frame details, **Tune RX** to lock a received tuple, or **Tune** for manual channel and data rate. Supports opt-in LoRaWAN 1.0.x uplink decoding for one authorized session in RAM. A single radio misses traffic while hopping. |
+| Freq Scanner | Set range, dwell and step. Tap **Peak** or a spectrum region to lock. The waterfall shows energy. White marks indicate peak hold. Tap **Stats** for per-frequency occupancy. |
 | Signal Meter | Change center frequency and bandwidth, hold the trace or tap the graph to reset. SNR requires a matching packet. |
 | Field Testing | Provision RUI OTAA first. Match the US915 bank, join, then start. Valid GPS coordinates are transmitted. Inspect records via **Log** and export CSV at 115200 before changing stacks or powering off. |
 | Settings | Adjust light, timeout, sub-band and mesh preset. Check **Status** for hardware and GPS. Enter USB DFU from **About**. Reset clears preferences only. |
+
+## Office testing
+
+The monitor can show a join attempt or uplink even outside gateway coverage. Choose **Devices → Activity & alerts** to name a device and set its expected interval. Use **Field-Desk.html** offline to import CSV files, read USB exports, compare with an optional ChirpStack v4 JSON export, or plot survey fixes and save GeoJSON. The dashboard sends no commands. All radio controls remain on the tester. Try the built-in sample to explore without hardware.
 
 ## ChirpStack survey integration
 

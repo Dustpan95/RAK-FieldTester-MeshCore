@@ -25,7 +25,14 @@ if grep -q '<service_lora_join>' .build/lora-init; then
     echo "Unexpected automatic LoRaWAN join during SDK startup" >&2
     exit 1
 fi
+for fn in open close state read send; do
+    grep -Eq " T field_phone_${fn}$" .build/symbols
+done
 grep -q 'startupCommand' .build/symbols
+"$objdump" -d --disassemble=rui_init .build/obj/Field.ino.elf > .build/rui-init
+"$objdump" -d --disassemble=rui_running .build/obj/Field.ino.elf > .build/rui-running
+grep -q '<udrv_ble_services_start>' .build/rui-init
+grep -q '<nrf_ble_lesc_request_handler>' .build/rui-running
 echo "USB startup handler linked. No direct join call in service_lora_init."
 awk '$2==".text" && $4=="00027000" && $5=="00027000" {ok=1} END {exit !ok}' .build/sections
 (cd .build && sha256sum link-check.bin obj/Field.ino.zip RAK10701-PlusV1.0.1.ino.zip Simulator.html > SHA256SUMS && sha256sum -c SHA256SUMS)
