@@ -1,4 +1,4 @@
-# Field 0.3 user guide
+# Field 0.4 user guide
 
 This build targets the US915 RAK10701 Plus VC already running Field on RUI3 4.1.0. It is experimental. A previous version booted on one tester. This update still needs physical testing.
 
@@ -8,7 +8,7 @@ This build targets the US915 RAK10701 Plus VC already running Field on RUI3 4.1.
 2. Use a charged tester with its antenna connected and a direct USB data cable. Close WisToolBox, terminals and other tabs using the tester. Disconnect other Nordic devices.
 3. Open **Install-Field.html** in desktop Chrome or Edge. The installer carries the application and its signed init packet inside the page. Inspect the package details and check the confirmation box before entering update mode.
 4. On the tester select **Settings → About → USB firmware update → Restart in DFU**. Immediately click **Choose DFU port & install** on the PC. Select the one Nordic USB DFU port belonging to the tester. Selection authorizes the transfer. No command line, file picker, extension or website is needed.
-5. Leave the cable connected and the tab open until the transfer finishes and the tester restarts. Allow for the eight-second USB startup window. On the tester look for **Settings → FIELD v0.3**.
+5. Leave the cable connected and the tab open until the transfer finishes and the tester restarts. Allow for the eight-second USB startup window. On the tester look for **Settings → FIELD v0.4**.
 
 Only the USB identifiers 1915:521F are allowed. They indicate a Nordic bootloader family and cannot prove the physical model. A missing port can mean DFU timed out, another app owns it, the driver is unavailable or the identifiers differ. If the home screen returns, repeat step 4. If the page shows an interrupted transfer, check whether the new application booted before attempting the same build again. A mismatched partial application stops the browser transfer. See the supplied manual fallback and [recovery notes](recovery.md). A broken USB entry path may require hardware service. No independent VC recovery has been proven.
 
@@ -44,25 +44,41 @@ For one authorized **LoRaWAN 1.0.x** session at a time, select a data uplink, ta
 
 ## MeshCore
 
-- **Profile** changes the node name and the second public hashtag channel. Use letters, digits, hyphen or underscore. The hashtag is normalized to lowercase. The first group remains Public. Anyone with the hashtag can derive its key. Both settings are saved locally.
+- **Profile** changes the node name and the second public hashtag channel. Use letters, digits, hyphen or underscore. The hashtag is normalized to lowercase. The first slot defaults to Public. The phone can replace either slot. Anyone with the hashtag can derive its key. Both settings are saved locally.
 - **To** browses both groups and up to 12 discovered peers. Compare the displayed public key prefix independently. Select **Save peer** to retain a public key, name and type across reboots, up to eight. **Unsave** removes it from future starts. Live contacts stay until reboot. Locations, shared secrets and learned routes are excluded from the saved contact fields. **Reset path** returns a direct destination to flood discovery.
-- Use **Profile** to switch advertisements between flood and zero hop. The latter requests local delivery without repeater propagation. Tap **Advert** or **Local** on the main screen to send. **GPS private** is the default. Sharing only applies to adverts with a valid position.
+- Use **Profile** to switch advertisements between flood and zero hop. The latter requests local delivery without repeater propagation. Tap **Advert** or **Local** on the main screen to send. **GPS private** is the default. The phone can change this setting. Sharing can include your position in advertisements and permitted telemetry.
 - Wait for a green GPS-synced UTC clock or tap **Set UTC** and enter YYYYMMDDHHMM. The gold manual clock lasts until GPS synchronization or a reboot. Open MeshCore before setting the time, since changing radio stacks can reboot the device.
 - **Write** opens the keyboard. Use the case control and number layout for mixed text. Finish or delete a draft before changing recipient. **History** shows up to 32 session entries with destination, time and received signal readings when available. Timestamps on incoming messages depend on the sender. **Latest** returns to the newest message. A queue entry means local acceptance. Only direct messages use acknowledgements. A single direct acknowledgement can be pending at once.
-- Match the peer's 910.525 MHz preset. The default is SF7 at 62.5 kHz. The optional 125 kHz setting requires matching peers. Standalone operation needs no phone. Forwarding and remote administration are disabled.
+- Match the peer's 910.525 MHz preset. The default is SF7 at 62.5 kHz. The optional 125 kHz setting requires matching peers. Standalone operation needs no phone. Client repeat defaults off. Incoming mesh commands cannot run the local tester console.
 
 ### Try an iPhone companion
 
-This is an experimental subset of the MeshCore companion protocol. iOS discovery, pairing and app compatibility still need a real-device check. You can use the touchscreen throughout. One radio can run MeshCore or LoRaWAN Monitor at a time.
+Field 0.4 implements the 59 command IDs in the pinned MeshCore v1.19.0 companion protocol (revision 14). Real iOS discovery, first pairing, reconnection and app behavior remain unverified. The simulator’s **Simulate connected phone** button previews touchscreen menus. It has no Bluetooth radio.
 
-1. Open **MeshCore → Phone → Start**. On the iPhone open the official MeshCore app, choose its Bluetooth connection option and look for **MeshCore-** followed by your node name. The name is public during discovery.
-2. Pair only with your own phone. On first pairing enter the six digits displayed on the tester in the iOS prompt. Never share the code. A previously bonded phone may reconnect without a new prompt during discovery. Stop if an unexpected connection appears. The initial connection window lasts two minutes.
-3. Look for **Encrypted link**, then check that the app shows the same node and channels. If it stays at **Waiting for MTU**, the link has not negotiated the required packet size. Stop, then retry from the app. The simulator has no Bluetooth.
-4. Check **Settings → Status** for the UTC source after disconnecting. The app can supply time if it sends a clock update. GPS takes priority. **Set UTC** remains available indoors. Time sync never enables location sharing.
-5. Test a short message with a known peer. The phone shares your mesh identity and can read contacts, both open channels and up to 12 queued incoming messages. Oldest messages can be lost on overflow. One direct ACK can be pending across both interfaces. Phone messages preserve the touchscreen draft. Unsupported operations include key export, changing radio settings, writing contacts, channel management and firmware updates over Bluetooth.
-6. **Back** returns to standalone controls while keeping the link active. **Phone → Stop** disconnects. Going Home also closes the link once the radio is idle. Screen sleep alone leaves it active. Stop before editing the profile. Changing the hashtag clears the phone inbox so old messages cannot appear under a different channel.
+1. Open **MeshCore → Phone → Start**. In the official MeshCore app choose Bluetooth and select **MeshCore-Field** or your renamed node. Your name is visible during discovery. You have two minutes to establish the initial link.
+2. Enter the displayed six-digit PIN in the iOS pairing prompt. Pair only your own phone. The default uses a fresh passkey. If you set a fixed PIN in the app, it applies to subsequent pairings. Zero restores a random PIN. A bonded phone may reconnect during a later discovery window without another prompt.
+3. Look for **Encrypted link**. Check the node identity, two channels, radio and time in the app. **Waiting for MTU** means the required Bluetooth packet size has yet to be negotiated. Stop and retry from the app. Use **Set UTC** indoors if the app does not supply time. GPS has priority.
+4. Exchange a short message with a known peer. **Back** returns to touchscreen chat and leaves the phone connected. Both interfaces share the radio and node identity. A direct ACK may be pending for only one text at a time. The phone inbox keeps 12 recent incoming messages. Screen sleep leaves the connection active.
+5. Use **Phone → Stop** before switching phones or editing the touchscreen profile. Home disconnects once sends finish. The single SX1262 can listen to MeshCore or the LoRaWAN monitor at a given time. A radio stack change can reboot the tester.
 
-### Network and range
+#### Contacts, channels and radio
+
+- Add, edit, remove, favorite, share, import and export contacts from the app. Up to 12 live peers fit. The eight touchscreen pin slots remain available within that total. App edits persist, including supplied peer locations and routes. Automatic discoveries stay in RAM unless explicitly saved. Sharing or exporting another contact requires its signed advertisement in the current session. Manual entries alone cannot produce one. Removing a contact is blocked while a draft or direct send is pending.
+- Both channel slots accept an app name and a 16-byte key. Back up channel keys privately first. After an edit, the tester shows the app channel name and drops queued phone messages for that slot. It refuses changes that would redirect a draft. To revert, stop Bluetooth, clear the draft, then choose **To → affected channel → Restore** and confirm. This replaces that key with the original Public or hashtag channel.
+- A saved phone radio profile takes precedence over the touchscreen presets. Use a permitted US915 configuration that matches your peers. The build accepts 902–928 MHz, supported SX1262 bandwidths, SF5–12, coding rates 4/5–4/8 and requested power −9 to 22 dBm. Client repeat is restricted to the upstream US frequency of 918.000 MHz and defaults off. Observe local operating limits. To return to Field settings tap **Settings → App radio**. That clears the frequency and power override and turns repeat off. Other instruments retain their own channel plans.
+- For rooms and repeaters use your authorized login, status and command controls in the app. Field forwards the phone’s requests and returns replies. Login success, telemetry availability and administrative permissions depend on the remote node. No device password is saved by Field.
+- Telemetry can include battery voltage, MCU temperature and opt-in position. Temperature is internal to the chip. The GPS switch in companion settings selects use of the local fix for MeshCore. A phone-provided position can be used when no local fix is selected or available. It expires on disconnect. **GPS private** prevents position publication. Review location and telemetry permissions after connecting. App settings may enable sharing. Sharing starts off after entering MeshCore. GPS time sync and survey operation are independent.
+- This firmware supports the companion's core CLI operations for name, radio, power, timing, PIN, path hashes, multi-ACK, GPS and version queries. Hardware-specific CLI extensions, Wi-Fi and Bluetooth firmware updates are unavailable. Name length is limited to 15 bytes. Radio logs and push events are best-effort. Keep actual user data and device secrets private.
+
+#### Identity and recovery
+
+Only connect a trusted phone. It can see channel keys, read queued messages, send and sign as your node, change settings and request a reboot. Flash records are unencrypted. MeshCore reset and settings reset do not revoke Bluetooth bonds.
+
+For **private key export**, **import** or **MeshCore reset**, first open **MeshCore → Phone → Identity access** on an encrypted connection. Select the specific action and confirm **Allow once / 60 seconds**. Then request that action in the app. **Cancel approval**, sleep, timeout or disconnect cancels the grant. Never post a private key or screenshot of it. Anyone with that key can impersonate the node.
+
+Import replaces the identity and reboots. Reset generates a different MeshCore identity, restores the MeshCore profile and clears companion settings and saved peers. Both discard unsaved histories. Back up your identity and channels first. These actions do not erase LoRaWAN provisioning. Power loss during a multi-page operation can leave a partial update. Reinstalling old firmware cannot recover a replaced identity.
+
+### Network and range### Network and range
 
 **Phone → Network** works with Bluetooth off. Peers and repeaters are learned contacts, including saved entries. They may no longer be reachable. Last RX shows radio signal. Hops refer to the last received flood message. Direct totals and round-trip time cover this session.
 

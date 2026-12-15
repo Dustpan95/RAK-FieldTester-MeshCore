@@ -64,6 +64,15 @@ static ble_gap_conn_sec_t mock;
 #define uhal_advertising_start(t) ((uhal_is_advertising = (t)), 0)
 #define uhal_stop_ble() (uhal_is_advertising = 0)
 #define ble_nus_data_send(...) mock_result
+typedef struct {
+    struct {
+        struct {
+            uint8_t *p_passkey;
+        } passkey;
+    } gap_opt;
+} ble_opt_t;
+static uint8_t *fixed;
+#define sd_ble_opt_set(k, p) (fixed = (p)->gap_opt.passkey.p_passkey, NRF_SUCCESS)
 #include "phone_transport.h"
 int main(void) {
     uint8_t msg[177] = {22, 7}, buf[176] = {0};
@@ -72,6 +81,8 @@ int main(void) {
     ble_nus_evt_t rx = {BLE_NUS_EVT_RX_DATA, 12, {{2, msg}}};
     field_evt(&e);
     assert(rejected == 1 && !field_phone_state(pin));
+    assert(!field_phone_pin(123) && field_phone_pin(123456) && !memcmp(fixed, "123456", 6));
+    assert(field_phone_pin(0) && !fixed);
     assert(field_phone_open("MeshCore-Field") && uhal_is_advertising == 120);
     assert(field_phone_state(pin) == 1 && !field_phone_open("MeshCore-Field"));
     field_evt(&e);

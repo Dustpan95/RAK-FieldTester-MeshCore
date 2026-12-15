@@ -56,9 +56,10 @@ void requestDfu() {
 class Canvas : public Adafruit_GFX {
     uint16_t palette[16]{};
     int used = 0;
-    // Reuse one indexed buffer for two passes over a stable UI state.
+    // Reuse one indexed buffer for three passes over a stable UI state.
     int top = 0;
-    uint8_t pixels[120][160]{};
+    static constexpr int rows = 80;
+    uint8_t pixels[rows][160]{};
     uint32_t previous[240]{};
 
   public:
@@ -73,17 +74,18 @@ class Canvas : public Adafruit_GFX {
         palette[used] = c;
         return used++;
     }
+    bool visible(int y, int height) const { return y + height > top && y < top + rows; }
     void beginBand(int origin) { top = origin; }
     void drawPixel(int16_t x, int16_t y, uint16_t v) override {
         y -= top;
-        if (x < 0 || y < 0 || x >= 320 || y >= 120)
+        if (x < 0 || y < 0 || x >= 320 || y >= rows)
             return;
         auto &p = pixels[y][x / 2];
         p = x & 1 ? (p & 15) | (v << 4) : (p & 240) | v;
     }
     void flush() {
         uint16_t line[320];
-        for (int y = top; y < top + 120; y++) {
+        for (int y = top; y < top + rows; y++) {
             auto *p = pixels[y - top];
             uint32_t h = crc(p, 160);
             if (h == previous[y])
@@ -98,12 +100,16 @@ class Canvas : public Adafruit_GFX {
     }
 } canvas;
 void box(int x, int y, int w, int h, int rgb, int radius) {
+    if (!canvas.visible(y, h))
+        return;
     if (radius)
         canvas.fillRoundRect(x, y, w, h, radius, canvas.color(rgb));
     else
         canvas.fillRect(x, y, w, h, canvas.color(rgb));
 }
 void text(int x, int y, int size, int rgb, const char *t) {
+    if (!canvas.visible(y, 8 * size))
+        return;
     canvas.setCursor(x, y);
     canvas.setTextColor(canvas.color(rgb));
     canvas.setTextSize(size);
@@ -131,6 +137,21 @@ void exportActivity() {
         Serial.println(activityRow(h, h.recent.at(i)));
     notice("Activity sent to USB");
 }
+bool restoreGroup(int idx) {
+    return chat.restoreGroup(idx);
+}
+bool resetPhoneRadio() {
+    if (!app.radio.phoneTune.khz && app.radio.phonePower == 10)
+        return true;
+    auto &v = chat.store.beginEdit();
+    v.freq = 0;
+    v.repeat = 0;
+    v.power = 10;
+    if (!chat.store.commit())
+        return false;
+    chat.loadRadio();
+    return true;
+}
 void save() {
     if (!store(Home))
         notice("Preferences write failed");
@@ -150,10 +171,8 @@ int contacts() {
 }
 const char *destination(int id) {
     static ContactInfo c;
-    if (id == 0)
-        return "Public";
-    if (id == 1)
-        return app.hashtag;
+    if (id < 2)
+        return app.groupName[id];
     return chat.getContactByIdx(MAX_ANON_CONTACTS + id - 2, c) ? c.name : "Unknown";
 }
 const char *peerInfo(int id, bool reset) {
@@ -224,6 +243,8 @@ void tuneRadio(bool init) {
             app.radio.fault = true;
         };
         events.RxError = []() {
+            if (app.radio.mode == Chat)
+                app.meshErrors++;
             if (app.radio.mode >= Chat && app.radio.mode <= Meter)
                 Radio.Rx(0);
         };
@@ -233,9 +254,10 @@ void tuneRadio(bool init) {
     Radio.SetChannel(t.khz * 1000);
     bool meshMode = r.mode == Chat;
     if (meshMode)
-        Radio.SetTxConfig(MODEM_LORA, 10, 0, t.bw, t.sf, 1, 16, false, true, 0, 0, false, 4000);
-    Radio.SetRxConfig(MODEM_LORA, t.bw, t.sf, 1, 0, meshMode ? 16 : 8, 0, false, 0, true, 0, 0, false,
-                      true);
+        Radio.SetTxConfig(MODEM_LORA, r.phonePower, 0, t.bw, t.sf, t.cr - 4, 16, false, true, 0, 0,
+                          false, 60000);
+    Radio.SetRxConfig(MODEM_LORA, t.bw, t.sf, meshMode ? t.cr - 4 : 1, 0, meshMode ? 16 : 8, 0, false,
+                      0, true, 0, 0, false, true);
     Radio.SetMaxPayloadLength(MODEM_LORA, 255);
     Radio.SetPublicNetwork(r.mode == Monitor);
     uint16_t sync = r.mode == Monitor ? 0x3444 : 0x1424;
@@ -376,6 +398,12 @@ void tickRadio(uint32_t now) {
         return;
     }
     if (r.mode == Chat) {
+        if (r.pendingTune && !chat.radioBusy()) {
+            port.len = 0;
+            tuneRadio(false);
+            r.pendingTune = false;
+            return;
+        }
         chat.loop();
         return;
     }
@@ -519,6 +547,9 @@ void pollDevice() {
     static uint32_t sensors = 0;
     if (now - sensors >= 500) {
         sensors = now;
+        int32_t temp;
+        if (app.radio.mode == Chat && sd_temp_get(&temp) == NRF_SUCCESS)
+            app.chipTemp = temp * 10 / 4;
         int bat = analogRead(WB_A0);
         app.batteryMv = (bat * 6300 + 500) / 1000;
         app.battery = bat >= 635 ? 100 : bat >= 604 ? 75 : bat >= 584 ? 50 : bat >= 562 ? 25 : 0;
@@ -542,7 +573,7 @@ void pollDevice() {
         }
     }
     if (!app.asleep && int32_t(now - redraw) >= 0) {
-        for (int y = 0; y < 240; y += 120) {
+        for (int y = 0; y < 240; y += 80) {
             canvas.beginBand(y);
             render();
             canvas.flush();

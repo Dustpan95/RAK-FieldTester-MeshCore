@@ -1,5 +1,6 @@
 // Included in field after the main device objects.
 extern "C" {
+int field_phone_pin(uint32_t);
 int field_phone_open(const char *);
 void field_phone_close(void);
 int field_phone_state(char *);
@@ -11,6 +12,9 @@ void stopPhone() {
     field_phone_close();
     chat.phone.disconnect();
     app.phoneState = 0;
+    app.keyAction = 0;
+    if (app.panel >= 9 && app.panel <= 12)
+        app.panel = 6;
     memset(app.pairing, 0, sizeof app.pairing);
 }
 void togglePhone() {
@@ -20,7 +24,7 @@ void togglePhone() {
     }
     if (app.radio.mode != Chat || !chat.active)
         return;
-    if (!field_phone_open(fmt("MeshCore-%.15s", app.node))) {
+    if (!field_phone_pin(chat.store.cfg.pin) || !field_phone_open(fmt("MeshCore-%.15s", app.node))) {
         notice("BLE unavailable / retry");
         return;
     }
@@ -29,6 +33,14 @@ void togglePhone() {
 }
 void tickPhone(uint32_t now) {
     auto &p = chat.phone;
+    if (app.keyAction && (app.asleep || int32_t(app.keyUntil - now) <= 0))
+        app.keyAction = 0;
+    if (app.rebootPhone) {
+        stopPhone();
+        delay(150);
+        api.system.reboot();
+        return;
+    }
     app.queuedPhone = p.inbox.count;
     if (!app.phoneState)
         return;
@@ -46,22 +58,29 @@ void tickPhone(uint32_t now) {
         brightness();
     }
     app.phoneState = state;
-    if (state != 4)
+    if (state != 4) {
+        app.keyAction = 0;
         return;
+    }
     if (!p.reply.len) {
         static uint8_t command[176];
         int n = field_phone_read(command);
-        if (n)
+        if (n) {
             p.request(chat, command, n);
-        else
+            volatile uint8_t *wipe = command;
+            for (unsigned i = 0; i < sizeof command; i++)
+                wipe[i] = 0;
+        } else
             p.next(chat);
         lastPhoneWrite = now;
     }
     if (p.reply.len) {
         int result = field_phone_send(p.reply.data, p.reply.len);
-        if (result == 1)
+        if (result == 1) {
             p.accepted();
-        else if (result < 0 || now - lastPhoneWrite > 5000) {
+            if (app.rebootPhone)
+                delay(250);
+        } else if (result < 0 || now - lastPhoneWrite > 5000) {
             stopPhone();
             notice("BLE send failed / reconnect");
         }

@@ -90,6 +90,12 @@ struct Tune {
 struct RadioManager {
     Mode mode = Home;
     Config cfg;
+    Tune phoneTune{};
+    int phonePower = 10;
+    bool pendingTune = false;
+    Tune chatTune() const {
+        return phoneTune.khz ? phoneTune : cfg.preset ? Tune{910525, 7, 0, 5} : Tune{910525, 7, 9, 5};
+    }
     uint32_t due = 0;
     int bin = 0;
     bool locked = false, fault = false;
@@ -98,7 +104,7 @@ struct RadioManager {
     int slots() const { return mode == Scan ? bins() : mode == Monitor ? 33 : 1; }
     Tune tune() const {
         if (mode == Chat)
-            return cfg.preset ? Tune{910525, 7, 0, 5} : Tune{910525, 7, 9, 5};
+            return chatTune();
         if (mode == Monitor) {
             if (bin == 32)
                 return {uint32_t(903000 + (cfg.bank - 1) * 1600), 8, 2, 5};
@@ -234,6 +240,12 @@ struct State {
     bool gpsTime = false, phoneTime = false;
     int phoneState = 0, batteryMv = 0, queuedPhone = 0;
     char pairing[7]{};
+    uint32_t keyUntil = 0;
+    uint8_t keyAction = 0;
+    bool phoneGps = true, rebootPhone = false, customChannel[2]{};
+    char groupName[2][32]{"Public", "#field"};
+    uint32_t meshRx = 0, meshTx = 0, meshErrors = 0;
+    int16_t chipTemp = INT16_MIN;
     uint32_t directSent = 0, directAck = 0, lastAckMs = 0, rangeSent = 0, rangeAck = 0;
     int rangePeer = -1, lastHops = -1;
     bool directPending = false;

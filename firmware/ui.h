@@ -8,6 +8,7 @@ void box(int x, int y, int w, int h, int color, int radius = 0);
 void text(int x, int y, int size, int color, const char *s);
 bool change(Mode mode);
 void save();
+bool resetPhoneRadio();
 void exportLog();
 void survey();
 const char *bootVersion();
@@ -54,6 +55,7 @@ enum Action {
     Diagnostic,
     Range,
     Occupancy,
+    Security,
     Graph = 50,
     Key = 100
 };
@@ -198,7 +200,7 @@ void render() {
     else if (mode == Settings && s.panel == 4)
         text(86, 40, 2, white, "Diagnostics");
     else if (mode == Settings)
-        text(86, 40, 2, white, "FIELD   v0.3");
+        text(86, 40, 2, white, "FIELD   v0.4");
     else if (mode == Survey)
         text(86, 40, 2, white, fmt("SB%d  %ds", c.bank, c.interval));
     else {
@@ -226,7 +228,10 @@ void render() {
                                     : s.phoneTime ? "Phone"
                                     : meshTime()  ? "Manual"
                                                   : "Waiting"));
-        text(8, 159, 1, white, fmt("Mesh   910.525 MHz   SF7   %s", c.preset ? "125 kHz" : "62.5 kHz"));
+        auto mt = r.chatTune();
+        text(8, 159, 1, white,
+             fmt("Mesh %lu.%03lu MHz SF%d CR4/%d %d dBm", (unsigned long)mt.khz / 1000,
+                 (unsigned long)mt.khz % 1000, mt.sf, mt.cr, r.phonePower));
         button(6, 194, 308, 41, Option, "About & update", blue);
         return;
     }
@@ -386,7 +391,10 @@ void render() {
         button(6, 71, 151, 51, Left, fmt("Light %d", c.light));
         button(163, 71, 151, 51, Middle, fmt("Sleep %dm", c.sleep));
         button(6, 129, 151, 52, Right, fmt("US915 SB%d", c.bank));
-        button(163, 129, 151, 52, More, c.preset ? "125 kHz" : "62.5 kHz");
+        button(163, 129, 151, 52, More,
+               r.phoneTune.khz ? "App radio"
+               : c.preset      ? "125 kHz"
+                               : "62.5 kHz");
         row(Extra, "Sleep", Option, "About", Confirm, s.panel ? "Confirm" : "Reset");
     }
 }
@@ -415,6 +423,15 @@ void tap(int x, int y) {
         return;
     notice("");
     s.txError = nullptr;
+    if (id == Back && r.mode == Chat && s.panel == 13) {
+        s.panel = 3;
+        return;
+    }
+    if (id == Back && r.mode == Chat && s.panel >= 9) {
+        s.panel = 6;
+        s.keyAction = 0;
+        return;
+    }
     if (id == Back && s.panel) {
         if (r.mode == Monitor) {
             if (s.panel == 6) {
@@ -476,6 +493,10 @@ void tap(int x, int y) {
                 notice("Reset preferences only?");
                 return;
             }
+            if (!resetPhoneRadio()) {
+                notice("Mesh settings unavailable");
+                return;
+            }
             c = Config();
             s.joined = false;
             notice("Preferences reset");
@@ -489,8 +510,15 @@ void tap(int x, int y) {
             c.bank = c.bank % 8 + 1;
             s.joined = false;
         }
-        if (id == More)
-            c.preset ^= 1;
+        if (id == More) {
+            bool custom = r.phoneTune.khz;
+            if (!resetPhoneRadio()) {
+                notice("Mesh settings unavailable");
+                return;
+            }
+            if (!custom)
+                c.preset ^= 1;
+        }
         if (id == Extra)
             s.asleep = true;
         if (id != Extra)

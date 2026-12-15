@@ -2,7 +2,7 @@
 
 Experimental C++ firmware for a US915 RAK10701 Plus field tester. It combines a standalone MeshCore client, passive LoRaWAN monitoring, a frequency sweep, a signal meter and an OTAA survey tool with touchscreen settings.
 
-**Field 0.3 · Experimental source build.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. Later clock, touchscreen, Bluetooth and radio changes await hardware testing. The companion protocol is experimental. Pairing with the official iPhone app is unverified. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
+**Field 0.4 · Experimental source build.** The RUI3 application compiles and passes offline package checks. The owner reported that 5d77fed booted on a Plus VC and displayed the MeshCore send warning. Later clock, touchscreen, Bluetooth and radio changes await hardware testing. The companion protocol is experimental. Pairing with the official iPhone app is unverified. Read the [hardware evidence](docs/hardware.md) and [Windows recovery notes](docs/recovery.md) before considering device changes.
 
 [Download the read-only bootloader checker](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Check-Bootloader.html) · [Download the touchscreen simulator](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Simulator.html) · [Download Field Desk](https://raw.githubusercontent.com/Dustpan95/RAK-FieldTester-MeshCore/main/preview/Field-Desk.html) · [Checksums](preview/SHA256SUMS) · [Release notes](docs/release.md)
 
@@ -12,7 +12,7 @@ For the simulator, save the HTML file and open it in a modern browser with WebAs
 
 ## Using the instrument
 
-See the [Field 0.3 guide](docs/field-guide.md) for browser updates, device discovery, authorized session decoding and MeshCore setup.
+See the [Field 0.4 guide](docs/field-guide.md) for browser updates, device discovery, authorized session decoding and MeshCore setup.
 
 | Screen | Operation |
 | --- | --- |
@@ -23,9 +23,15 @@ See the [Field 0.3 guide](docs/field-guide.md) for browser updates, device disco
 | Field Testing | Provision RUI OTAA first. Match the US915 bank, join, then start. Valid GPS coordinates are transmitted. Inspect records via **Log** and export CSV at 115200 before changing stacks or powering off. |
 | Settings | Adjust light, timeout, sub-band and mesh preset. Check **Status** for hardware and GPS. Enter USB DFU from **About**. Reset clears preferences only. |
 
+## MeshCore companion preview
+
+Choose **MeshCore → Phone → Start** and select **MeshCore-Field** or your renamed node in the official app. Bluetooth is opt-in. The tester keeps its touchscreen controls while connected. The simulator offers **Simulate connected phone** to preview identity controls with synthetic data.
+
+Field implements the 59 command IDs from MeshCore v1.19.0 companion protocol 14. The native test sends a successful request for each ID. Physical iPhone discovery, pairing, on-air performance and app workflows remain unverified. Read the [companion guide](docs/field-guide.md#try-an-iphone-companion) for limits and key handling. This US915 build has 12 live contacts, two channels and a 12-message phone queue.
+
 ## Office testing
 
-The monitor can show a join attempt or uplink even outside gateway coverage. Choose **Devices → Activity & alerts** to name a device and set its expected interval. Use **Field-Desk.html** offline to import CSV files, read USB exports, compare with an optional ChirpStack v4 JSON export, or plot survey fixes and save GeoJSON. The dashboard sends no commands. All radio controls remain on the tester. Try the built-in sample to explore without hardware.
+The monitor can show a join attempt or uplink even outside gateway coverage. Choose **Devices → Activity & alerts** to name a device and set its expected interval. Use **Field-Desk.html** offline to import CSV files, read USB exports, compare with an optional ChirpStack v4 JSON export, or plot survey fixes and save GeoJSON. The dashboard sends no commands. Configure the monitor on the tester. The MeshCore app can change the separate MeshCore radio settings. Try the built-in sample to explore without hardware.
 
 ## ChirpStack survey integration
 

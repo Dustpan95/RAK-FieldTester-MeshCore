@@ -1,4 +1,5 @@
 #include <initializer_list>
+#define FIELD_SIMULATOR
 #include "ui.h"
 extern "C" {
 void rect(int, int, int, int, int, int);
@@ -42,7 +43,14 @@ void exportActivity() {
     download(csv);
     notice("Activity CSV saved");
 }
+bool restoreGroup(int) {
+    return false;
+}
+bool resetPhoneRadio() {
+    return true;
+}
 void togglePhone() {
+    app.keyAction = 0;
     app.phoneState = app.phoneState ? 0 : 1;
     notice("Simulation only / no Bluetooth");
 }
@@ -213,6 +221,8 @@ void touch(int x, int y) {
     render();
 }
 int frame(int dt, int fix) {
+    if (app.keyAction && int32_t(app.keyUntil - now) <= 0)
+        app.keyAction = 0;
     app.gps.ok = fix;
     if (!fix)
         app.gps.lat = app.gps.lon = 0;

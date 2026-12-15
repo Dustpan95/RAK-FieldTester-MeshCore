@@ -1,8 +1,9 @@
-# Field 0.3 engineering build
+# Field 0.4 engineering build
 
 See the [operating guide](field-guide.md) for each screen, privacy boundaries and the offline Chrome and Edge installer. The update targets existing Field installations on Plus VC. No public firmware binary is posted. The new application and browser transfer have not been tested on physical hardware.
 
-- New screens cover opt-in Bluetooth companion mode, network diagnostics, one-message range checks, device activity, local timing alerts and scanner occupancy. Field Desk plots survey exports and compares optional server logs offline.
+- Version 0.4 adds the v14 companion command set, configurable radio and channel slots, persistent phone contacts, scopes, signatures, telemetry, route tracing, repeater and room client operations. The native test checks a successful response for each of the 59 upstream command IDs. This measures command coverage, not complete iOS parity or every argument combination.
+- The six touchscreen tools remain available. Phone access stays opt-in. Sensitive identity changes require one-time physical approval. Review the operating guide before changing identity or channels. The simulator includes a demo link for the new screens.
 - Mock BLE tests exercise authorization, link isolation, MTU and queue boundaries. Two in-memory MeshCore nodes exercise the binary phone adapter. The official iPhone app, physical radio, TFT band rendering and real BLE stack have yet to be tested together.
 - Verified using independent synthetic LoRaWAN 1.0.x vectors with 240 payload sizes, including modified MIC rejection and explicit counter upper bits.
 - Paired the official MeshCore implementation in memory for named advertisements, zero-hop discovery, group and direct exchange, acknowledgement and saved peer restoration.

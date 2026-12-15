@@ -25,7 +25,7 @@ if grep -q '<service_lora_join>' .build/lora-init; then
     echo "Unexpected automatic LoRaWAN join during SDK startup" >&2
     exit 1
 fi
-for fn in open close state read send; do
+for fn in open close state read send pin; do
     grep -Eq " T field_phone_${fn}$" .build/symbols
 done
 grep -q 'startupCommand' .build/symbols

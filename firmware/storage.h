@@ -57,9 +57,22 @@ inline bool erased(const uint8_t *p, size_t size) {
     return true;
 }
 
+// Shared by foreground-only, non-nested flash transactions. Wipe all exit paths.
+struct FlashScratch {
+    static uint8_t *buffer() {
+        alignas(4) static uint8_t data[pageSize];
+        return data;
+    }
+    ~FlashScratch() {
+        volatile uint8_t *p = buffer();
+        for (size_t i = 0; i < pageSize; ++i)
+            p[i] = 0;
+    }
+};
 // Called only by the foreground application. Use static scratch to keep a
 // page off the MCU stack, and clear the scratch after reading key material.
-template <typename Flash> bool writePage(Flash &flash, uint32_t offset, uint8_t *bytes, size_t n) {
+template <typename Flash>
+bool writePage(Flash &flash, uint32_t offset, uint8_t *bytes, size_t n, bool replaceIdentity = false) {
     const bool settings = offset == prefsOffset && n == sizeof(Record);
     const bool profile = offset == profileOffset && n == sizeof(Profile);
     if (!bytes || (!profile && !settings && (offset != identityOffset || n != sizeof(Keys))))
@@ -80,13 +93,19 @@ template <typename Flash> bool writePage(Flash &flash, uint32_t offset, uint8_t 
         if (check != crc(bytes, offsetof(Keys, check)))
             return false;
     }
-    alignas(4) static uint8_t page[pageSize];
-    bool ok = flash.get(offset, page, sizeof page) && erased(page + n, pageSize - n);
+    FlashScratch scratch;
+    auto page = scratch.buffer();
+    bool ok = flash.get(offset, page, pageSize) && erased(page + n, pageSize - n);
     if (ok && !erased(page, n)) {
         Record current{};
         if (settings)
             memcpy(&current, page, sizeof current);
         ok = settings && current.valid();
+        if (offset == identityOffset && replaceIdentity) {
+            uint32_t previous;
+            memcpy(&previous, page + offsetof(Keys, check), 4);
+            ok = previous == crc(page, offsetof(Keys, check));
+        }
         if (profile) {
             Profile previous{};
             memcpy(&previous, page, n);
@@ -94,12 +113,9 @@ template <typename Flash> bool writePage(Flash &flash, uint32_t offset, uint8_t 
         }
     }
     if (ok && memcmp(bytes, page, n) != 0) {
-        ok = flash.set(offset, bytes, n) && flash.get(offset, page, sizeof page) &&
+        ok = flash.set(offset, bytes, n) && flash.get(offset, page, pageSize) &&
              memcmp(bytes, page, n) == 0 && erased(page + n, pageSize - n);
     }
-    volatile uint8_t *wipe = page;
-    for (size_t i = 0; i < sizeof page; ++i)
-        wipe[i] = 0;
     return ok;
 }
 } // namespace field

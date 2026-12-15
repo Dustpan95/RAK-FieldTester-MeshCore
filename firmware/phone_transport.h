@@ -52,6 +52,21 @@ static void field_evt(ble_evt_t const *evt) {
         break;
     }
 }
+int field_phone_pin(uint32_t pin) {
+    static uint8_t digits[6];
+    if (field_enabled || field_link != BLE_CONN_HANDLE_INVALID ||
+        (pin && (pin < 100000 || pin > 999999)))
+        return 0;
+    ble_opt_t opt = {0};
+    if (pin) {
+        for (int i = 5; i >= 0; i--) {
+            digits[i] = '0' + pin % 10;
+            pin /= 10;
+        }
+        opt.gap_opt.passkey.p_passkey = digits;
+    }
+    return sd_ble_opt_set(BLE_GAP_OPT_PASSKEY, &opt) == NRF_SUCCESS;
+}
 int field_phone_open(const char *name) {
     if (field_link != BLE_CONN_HANDLE_INVALID || field_enabled || strlen(name) > 24)
         return 0;

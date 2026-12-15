@@ -4,6 +4,9 @@
 #include <helpers/SimpleMeshTables.h>
 #include <udrv_trng.h>
 #include "storage.h"
+#include <SHA256.h>
+#include <math.h>
+#include "companion_store.h"
 #include "companion.h"
 
 namespace field {
@@ -41,11 +44,14 @@ struct Link : mesh::Radio {
         len = 0;
         if (n > cap)
             return 0;
+        if (n)
+            ++s.meshRx;
         memcpy(out, data, n);
         return n;
     }
     uint32_t getEstAirtimeFor(int n) override {
-        return ::Radio.TimeOnAir(MODEM_LORA, s.radio.tune().bw, 7, 1, 16, false, n, true);
+        auto t = s.radio.chatTune();
+        return ::Radio.TimeOnAir(MODEM_LORA, t.bw, t.sf, t.cr - 4, 16, false, n, true);
     }
     float packetScore(float snr, int) override {
         return snr < -10 ? 0 : snr > 10 ? 1 : (snr + 10) / 20;
@@ -54,6 +60,7 @@ struct Link : mesh::Radio {
         if (s.radio.mode != Chat || s.radio.fault || n < 1 || n > 255 || sending)
             return false;
         ::Radio.Standby();
+        ++s.meshTx;
         sending = true;
         ::Radio.Send(const_cast<uint8_t *>(p), n);
         return true;
@@ -73,6 +80,10 @@ struct Messenger : BaseChatMesh {
     Clock &clock;
     Profile profile;
     Companion phone;
+    PhoneStore store;
+    friend struct Companion;
+    Link &link;
+#include "companion_mesh.h"
     uint32_t startedDM = 0;
     bool rangeDM = false;
     void beginDirect() {
@@ -99,13 +110,29 @@ struct Messenger : BaseChatMesh {
         s.message("Queued", body, dest.name, clock.getCurrentTime());
         return true;
     }
+    ChannelDetails defaultPublic{};
+    bool restoreGroup(int idx) {
+        if (idx < 0 || idx > 1 || s.phoneState || (s.draft[0] && s.recipient == idx))
+            return false;
+        store.beginEdit().channels[idx] = StoredChannel{};
+        if (!store.commit())
+            return false;
+        phone.clearChannel(idx);
+        if (!idx) {
+            setChannel(0, defaultPublic);
+            strcpy(s.groupName[0], "Public");
+        } else
+            updateTag();
+        applyChannels();
+        return true;
+    }
     ChannelDetails *group = nullptr;
     ContactInfo dest{};
     uint32_t ack = 0;
     bool pending = false, active = false;
     Messenger(State &state, Link &link, Clock &clk, Entropy &rng, StaticPoolPacketManager &pool,
               SimpleMeshTables &tables)
-        : BaseChatMesh(link, clk, rng, clk, pool, tables), s(state), clock(clk) {}
+        : BaseChatMesh(link, clk, rng, clk, pool, tables), s(state), clock(clk), link(link) {}
     bool init() {
         if (active)
             return true;
@@ -126,11 +153,19 @@ struct Messenger : BaseChatMesh {
             if (!writePage(api.system.flash, identityOffset, (uint8_t *)&keys, sizeof keys))
                 return false;
         }
+        store.load();
+        loadRadio();
         BaseChatMesh::begin();
+        restorePhonePeers();
         restorePeers();
         // MeshCore's published, non-confidential Public channel parameter.
         group = addChannel("Public", "izOH6cXN6mrJ5e26oRXNcg==");
+        if (group)
+            defaultPublic = *group;
         active = group && updateTag();
+        applyChannels();
+        if (store.blocked)
+            s.message("Phone", "Settings page unavailable / read only");
         return active;
     }
     void restorePeers() {
@@ -151,14 +186,19 @@ struct Messenger : BaseChatMesh {
         if (!writePage(api.system.flash, profileOffset, (uint8_t *)&next, sizeof next))
             return false;
         // Channel indexes in queued frames refer to the previous profile.
-        if (strcmp(s.hashtag, next.tag)) {
-            phone.inbox.head = phone.inbox.count = 0;
-            phone.tickle = false;
+        if (strcmp(s.hashtag, next.tag) && store.cfg.channels[1].set) {
+            store.beginEdit().channels[1] = StoredChannel{};
+            if (!store.commit())
+                return false;
         }
+        if (strcmp(s.hashtag, next.tag))
+            phone.clearChannel(1);
         profile = next;
         strcpy(s.node, profile.name);
         strcpy(s.hashtag, profile.tag);
-        return updateTag();
+        bool ok = updateTag();
+        applyChannels();
+        return ok;
     }
     bool pinned(int recipient, bool toggle = false) {
         static ContactInfo c;
@@ -188,22 +228,12 @@ struct Messenger : BaseChatMesh {
         ChannelDetails other{};
         strcpy(other.name, s.hashtag);
         mesh::Utils::sha256(other.channel.secret, 16, (const uint8_t *)other.name, strlen(other.name));
+        strcpy(s.groupName[1], s.hashtag);
         return setChannel(1, other);
     }
-    bool allowPacketForward(const mesh::Packet *) override { return false; }
-    void onDiscoveredContact(ContactInfo &c, bool fresh, uint8_t, const uint8_t *) override {
-        if (phone.connected)
-            phone.advertNotice.contact(0x8a, c);
-        if (fresh)
-            s.message("Found", c.name, c.name, clock.getCurrentTime(), true);
-    }
-    void onContactsFull() override {
-        s.message("System", "Contact list full / restart to keep only saved peers");
-    }
-    void onContactPathUpdated(const ContactInfo &) override {}
     ContactInfo *processAck(const uint8_t *data) override {
         if (!pending || memcmp(data, &ack, 4))
-            return nullptr;
+            return checkConnectionsAck(data);
         s.directPending = pending = false;
         s.directAck++;
         s.lastAckMs = uint32_t(millis() - startedDM);
@@ -216,34 +246,28 @@ struct Messenger : BaseChatMesh {
     }
     void onMessageRecv(const ContactInfo &c, mesh::Packet *pkt, uint32_t stamp,
                        const char *txt) override {
+        markConnectionActive(c);
         phone.receive(c.id.pub_key, 0, pkt, stamp, txt);
         s.lastHops = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
         s.message(c.name, txt, c.name, stamp, true);
     }
     void onChannelMessageRecv(const mesh::GroupChannel &ch, mesh::Packet *pkt, uint32_t stamp,
                               const char *txt) override {
-        phone.receive(nullptr, findChannelIdx(ch), pkt, stamp, txt);
+        int idx = findChannelIdx(ch);
+        if (idx < 0 || (s.customChannel[idx] && !store.cfg.channels[idx].name[0]))
+            return;
+        phone.receive(nullptr, idx, pkt, stamp, txt);
         s.lastHops = pkt->isRouteFlood() ? pkt->getPathHashCount() : -1;
-        const char *channel = findChannelIdx(ch) == 1 ? s.hashtag : "Public";
+        const char *channel = s.groupName[findChannelIdx(ch) == 1];
         s.message(channel, txt, channel, stamp, true);
     }
-    void onCommandDataRecv(const ContactInfo &, mesh::Packet *, uint32_t, const char *) override {}
-    void onCLICommandRecv(const ContactInfo &, mesh::Packet *, uint32_t, const char *,
-                          char *out) override {
-        out[0] = 0;
-    }
-    void onSignedMessageRecv(const ContactInfo &, mesh::Packet *, uint32_t, const uint8_t *,
-                             const char *) override {}
-    uint8_t onContactRequest(const ContactInfo &, uint32_t, const uint8_t *, uint8_t,
-                             uint8_t *) override {
-        return 0;
-    }
-    void onContactResponse(const ContactInfo &, const uint8_t *, uint8_t) override {}
     uint32_t calcFloodTimeoutMillisFor(uint32_t air) const override { return 1000 + 16 * air; }
     uint32_t calcDirectTimeoutMillisFor(uint32_t air, uint8_t hops) const override {
         return 1000 + 6 * air * (hops + 1);
     }
     void onSendTimeout() override {
+        if (!pending)
+            return;
         rangeDM = phone.phoneDM = s.directPending = pending = false;
         s.message("System", "No acknowledgement", dest.name, clock.getCurrentTime());
     }
@@ -256,19 +280,18 @@ struct Messenger : BaseChatMesh {
         if (!clock.epoch)
             return s.reject(needUtc);
         if (advert) {
-            auto p = s.sharing && s.gps.ok ? createSelfAdvert(s.node, s.gps.lat / 1e7, s.gps.lon / 1e7)
-                                           : createSelfAdvert(s.node);
+            auto p = ownAdvert();
             if (!p)
                 return s.reject("Advert unavailable / retry");
             if (s.localAdvert)
                 sendZeroHop(p);
             else
-                sendFlood(p);
+                scoped(p, 0, true);
             return true;
         }
         if (s.recipient < 2) {
             ChannelDetails channel{};
-            if (!getChannel(s.recipient, channel))
+            if (!getChannel(s.recipient, channel) || !channel.name[0])
                 return s.reject("Channel unavailable / change To");
             return sendGroupMessage(clock.getCurrentTimeUnique(), channel.channel, s.node, s.draft,
                                     strlen(s.draft)) ||

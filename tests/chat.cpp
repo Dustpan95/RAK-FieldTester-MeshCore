@@ -23,17 +23,22 @@ struct {
 struct {
     struct {
         struct {
-            uint8_t page[4096]{}, profile[4096]{};
+            uint8_t page[4096]{}, profile[4096]{}, companion[4096]{};
+            bool fail = false;
             bool get(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 || addr == 0x12000);
+                assert(addr == 0x11000 || addr == 0x12000 || addr == 0x13000);
+                if (fail)
+                    return false;
                 assert(n <= int(sizeof page));
-                memcpy(p, addr == 0x11000 ? page : profile, n);
+                memcpy(p, addr == 0x11000 ? page : addr == 0x13000 ? companion : profile, n);
                 return true;
             }
             bool set(int addr, uint8_t *p, int n) {
-                assert(addr == 0x11000 || addr == 0x12000);
+                assert(addr == 0x11000 || addr == 0x12000 || addr == 0x13000);
+                if (fail)
+                    return false;
                 assert(n <= int(sizeof page));
-                memcpy(addr == 0x11000 ? page : profile, p, n);
+                memcpy(addr == 0x11000 ? page : addr == 0x13000 ? companion : profile, p, n);
                 return true;
             }
         } flash;
@@ -57,6 +62,7 @@ struct Node {
     SimpleMeshTables tables;
     field::Messenger chat{app, link, rtc, rng, pool, tables};
     void start() {
+        memset(api.system.flash.companion, 255, 4096);
         memset(api.system.flash.page, 255, sizeof api.system.flash.page);
         app.radio.enter(field::Chat, millis());
         assert(chat.init());
@@ -91,6 +97,7 @@ void exchange() {
         delay(5);
     }
 }
+#include "companion_test.h"
 int main() {
     a.start();
     b.start();
@@ -159,7 +166,7 @@ int main() {
     assert(p.reply.data[0] == 1);
     p.accepted();
     p.request(a.chat, query, 2);
-    assert(p.reply.len == 80 && p.reply.data[0] == 13 && p.reply.data[3] == 2);
+    assert(p.reply.len == 82 && p.reply.data[0] == 13 && p.reply.data[3] == 2);
     p.accepted();
     p.request(a.chat, hello, 8);
     assert(p.reply.data[0] == 5 && p.reply.len == 63 && !memcmp(p.reply.data + 58, "Rover", 5));
@@ -232,6 +239,7 @@ int main() {
     assert(a.chat.rangeTest(2) && !a.chat.rangeTest(2));
     exchange();
     assert(a.app.rangeSent == 1 && a.app.rangeAck == 1 && !a.app.directPending);
+    companionTests();
     puts("Companion handshake, clock, contacts, groups, offline queue, DM ACK and range passed");
     puts("Saved public peer, zero-hop advert, node name and custom hashtag passed");
     puts("MeshCore discovery, location opt-in, two groups, direct message and ACK passed");

@@ -3,19 +3,57 @@ const char *target() {
     return destination(app.recipient);
 }
 void togglePhone();
+bool restoreGroup(int idx);
 bool checkRange(int id);
 int repeaters();
 int distanceMeters(int id);
 void chatPanel() {
     auto &s = app;
-    if (s.panel == 6) {
+    if (s.panel == 13) {
+        text(8, 79, 2, gold, "Restore open channel?");
+        text(8, 115, 1, white, "This replaces the app channel and key.");
+        text(8, 136, 1, muted, "Back up the channel first.");
+        button(6, 187, 308, 46, Confirm, s.cursor ? "Restore hashtag" : "Restore Public", gold);
+    } else if (s.panel == 9) {
+        text(8, 73, 2, gold, "Identity access");
+        text(8, 104, 1, white, "Allow one action from this connected phone.");
+        text(8, 127, 1, muted, "Import replaces your MeshCore identity.");
+        text(8, 145, 1, muted, "Reset clears MeshCore data and identity.");
+        text(8, 167, 1, gold, "Only use with a phone you trust.");
+        row(Left, "Export", Middle, "Import", Right, "Reset");
+    } else if (s.panel >= 10) {
+        text(8, 75, 2, gold,
+             s.panel == 10   ? "Export private key?"
+             : s.panel == 11 ? "Replace identity?"
+                             : "Erase MeshCore data?");
+        text(8, 110, 1, white,
+             s.panel == 10 ? "Phone can impersonate this identity."
+                           : "This cannot be undone. Back up first.");
+        text(8, 136, 1, muted, "After approval, request it in the app.");
+        button(6, 187, 308, 47, Confirm, "Allow once / 60 seconds", gold);
+    } else if (s.panel == 6) {
         const char *states[] = {"Bluetooth off", "Discoverable / 120s", "Pairing", "Waiting for MTU",
                                 "Encrypted link"};
+#ifdef FIELD_SIMULATOR
+        states[4] = "Demo link / no BLE";
+#endif
         text(8, 73, 2, s.phoneState == 4 ? mint : blue, states[s.phoneState]);
         text(8, 99, 1, white, fmt("MeshCore-%.15s   %d waiting", s.node, s.queuedPhone));
         if (s.phoneState == 2 && s.pairing[0])
             text(8, 128, 3, gold, fmt("PIN %.6s", s.pairing));
-        else {
+#ifdef FIELD_SIMULATOR
+        else if (s.phoneState == 1)
+            button(6, 132, 308, 46, Security, "Simulate connected phone", blue);
+#endif
+        else if (s.phoneState == 4) {
+            text(8, 120, 1, s.keyAction ? gold : muted,
+                 s.keyAction   ? "One action armed / Stop cancels"
+                 : s.gpsTime   ? "GPS time"
+                 : s.phoneTime ? "Phone time"
+                               : "Encrypted / device controls enabled");
+            button(6, 141, 308, 44, Security, s.keyAction ? "Cancel approval" : "Identity access",
+                   gold);
+        } else {
             text(8, 124, 1, muted, "Connect from the MeshCore phone app.");
             text(8, 142, 1, muted, "Only pair your phone. Home disconnects.");
             text(8, 161, 1, muted,
@@ -56,8 +94,13 @@ void chatPanel() {
         text(9, 72, 1, blue, fmt("DESTINATION   %d / %d", s.cursor + 1, contacts() + 2));
         text(9, 91, 2, white, fmt("%.25s", destination(s.cursor)));
         text(9, 117, 1, muted,
-             s.cursor < 2 ? "Open group / anyone can read" : peerInfo(s.cursor, false));
-        if (s.cursor < 2)
+             s.cursor < 2 ? (s.customChannel[s.cursor] ? "App channel / verify key in app"
+                                                       : "Open group / anyone can read")
+                          : peerInfo(s.cursor, false));
+        if (s.cursor < 2 && s.customChannel[s.cursor]) {
+            button(6, 143, 150, 41, Option, "Profile", blue);
+            button(163, 143, 151, 41, Extra, "Restore", gold);
+        } else if (s.cursor < 2)
             button(6, 143, 308, 41, Option, "My node & channel", blue);
         else {
             button(6, 143, 150, 41, Extra, "Reset path", blue);
@@ -67,7 +110,8 @@ void chatPanel() {
     } else if (s.panel == 4) {
         text(9, 73, 1, muted, peerInfo(0, false));
         button(6, 92, 308, 43, Left, fmt("Name  %.15s", s.node));
-        button(6, 142, 308, 43, Right, fmt("Channel  %.15s", s.hashtag), blue);
+        button(6, 142, 308, 43, Right,
+               s.customChannel[1] ? "Replace app channel" : fmt("Channel  %.15s", s.hashtag), blue);
         button(6, 194, 308, 41, Middle, s.localAdvert ? "Advert  /  Zero hop" : "Advert  /  Flood",
                gold);
     } else if (s.panel == 5) {
@@ -99,6 +143,41 @@ bool chatTap(int id) {
         s.panel = 8;
         return true;
     }
+    if (s.panel == 13) {
+        if (id == Confirm) {
+            bool ok = restoreGroup(s.cursor);
+            s.panel = 3;
+            notice(ok ? "Channel restored" : "Restore failed");
+        }
+        return true;
+    }
+    if (s.panel >= 9) {
+        if (s.phoneState != 4) {
+            s.panel = 6;
+            return true;
+        }
+        if (s.panel == 9 && (id == Left || id == Middle || id == Right))
+            s.panel = id == Left ? 10 : id == Middle ? 11 : 12;
+        else if (s.panel >= 10 && id == Confirm) {
+            s.keyAction = s.panel == 10 ? 23 : s.panel == 11 ? 24 : 51;
+            s.keyUntil = uptime() + 60000;
+            s.panel = 6;
+        }
+        return true;
+    }
+#ifdef FIELD_SIMULATOR
+    if (id == Security && s.phoneState == 1) {
+        s.phoneState = 4;
+        return true;
+    }
+#endif
+    if (id == Security && s.phoneState == 4) {
+        if (s.keyAction)
+            s.keyAction = 0;
+        else
+            s.panel = 9;
+        return true;
+    }
     if (s.panel >= 6) {
         if (id == More) {
             s.panel = 3;
@@ -121,7 +200,12 @@ bool chatTap(int id) {
             s.cursor = (s.cursor + count + (id == Next ? 1 : -1)) % count;
         if (id == Right && !pinned(s.cursor, true))
             notice("Save failed / max 8 peers");
-        if (id == Extra)
+        if (id == Extra && s.cursor < 2) {
+            if (s.phoneState || s.draft[0])
+                notice("Stop BLE and finish draft");
+            else
+                s.panel = 13;
+        } else if (id == Extra)
             peerInfo(s.cursor, true);
         if (id == Option)
             s.panel = 4;
